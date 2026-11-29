@@ -46,6 +46,7 @@ export function RecordSavedPage() {
         onHome={() => navigate('/')}
         onViewDetail={() => navigate(`/records/${record.id}`)}
         onEdit={() => navigate(`/records/${record.id}/edit`)}
+        onWriteAgain={() => navigate(`/records/new?hobbyId=${record.hobbyId}`)}
       />
       {/* 이 기록으로 도트 그림의 마지막 칸이 채워졌다면 저장 직후 여기서 바로 완성 연출이 뜬다. */}
       <DotCompletionHost />

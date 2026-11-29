@@ -26,6 +26,7 @@ export function RecordSavedPanel({
   onHome,
   onViewDetail,
   onEdit,
+  onWriteAgain,
 }: {
   record: RecordDetail
   hobbyName: string
@@ -33,6 +34,8 @@ export function RecordSavedPanel({
   onHome: () => void
   onViewDetail: () => void
   onEdit: () => void
+  /** 모바일 전용: 방금 저장한 분야를 고른 채 기록 작성 화면을 연다. */
+  onWriteAgain: () => void
 }) {
   const deadlineRef = useRef<number | null>(null)
   if (deadlineRef.current === null) {
@@ -81,18 +84,36 @@ export function RecordSavedPanel({
     </div>
   )
 
+  // 웹: 오른쪽 끝에 [고치기][기록 상세 보기][홈으로(주 버튼)] 순서로 둔다. 모바일: 주 버튼은 "한 번 더 기록하기"이고
+  // 나머지는 그 아래에 [홈으로][기록 상세 보기][고치기] 순서다(웹의 헤더 [기록하기]에 해당하는 길을 모바일에 만든다).
   const actionButtons = (
-    <div className="flex flex-col gap-2 lg:flex-row lg:self-start">
-      <Button type="button" block onClick={onHome} className="lg:w-auto">
-        홈으로
-      </Button>
-      <Button type="button" variant="secondary" block onClick={onViewDetail} className="lg:w-auto">
-        기록 상세 보기
-      </Button>
-      <Button type="button" variant="secondary" block onClick={onEdit} className="lg:w-auto">
-        고치기
-      </Button>
-    </div>
+    <>
+      <div className="hidden lg:flex lg:flex-row lg:justify-end lg:gap-2">
+        <Button type="button" variant="secondary" onClick={onEdit}>
+          고치기
+        </Button>
+        <Button type="button" variant="secondary" onClick={onViewDetail}>
+          기록 상세 보기
+        </Button>
+        <Button type="button" onClick={onHome}>
+          홈으로
+        </Button>
+      </div>
+      <div className="flex flex-col gap-2 pb-4 lg:hidden">
+        <Button type="button" block onClick={onWriteAgain}>
+          한 번 더 기록하기
+        </Button>
+        <Button type="button" variant="secondary" block onClick={onHome}>
+          홈으로
+        </Button>
+        <Button type="button" variant="secondary" block onClick={onViewDetail}>
+          기록 상세 보기
+        </Button>
+        <Button type="button" variant="secondary" block onClick={onEdit}>
+          고치기
+        </Button>
+      </div>
+    </>
   )
 
   const change = record.aiStatus === 'DONE' ? (record.analysis?.change ?? null) : null
