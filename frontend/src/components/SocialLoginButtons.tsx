@@ -5,14 +5,17 @@ function startSocialLogin(provider: OauthProvider) {
   window.location.href = oauthStartUrl(provider)
 }
 
-/** 106~109 보드의 소셜 버튼. 애플은 지시에 따라 만들지 않는다. 꺼져 있는 제공자는 버튼 자체가 안 보인다. */
+/**
+ * 106~109 보드의 소셜 버튼. 애플은 지시에 따라 만들지 않는다. 버튼은 제공자 조회 응답을 기다리지 않고 첫 렌더부터 보이고,
+ * 조회가 끝난 뒤 꺼져 있다고 확인된 제공자만 disabled와 안내를 붙인다(조회 실패·지연 때 버튼이 늦게 뜨거나 움직이지 않게).
+ * 안내 줄은 높이를 미리 잡아 둬서 안내가 붙어도 레이아웃이 밀리지 않는다.
+ */
 export function SocialLoginButtons() {
-  const { data } = useQuery({ queryKey: ['oauth', 'providers'], queryFn: fetchOauthProviders })
+  const { data } = useQuery({ queryKey: ['oauth', 'providers'], queryFn: fetchOauthProviders, retry: false })
 
-  const kakaoEnabled = data?.some((p) => p.provider === 'KAKAO' && p.enabled) ?? false
-  const googleEnabled = data?.some((p) => p.provider === 'GOOGLE' && p.enabled) ?? false
-
-  if (!kakaoEnabled && !googleEnabled) return null
+  const kakaoOff = data?.some((p) => p.provider === 'KAKAO' && !p.enabled) ?? false
+  const googleOff = data?.some((p) => p.provider === 'GOOGLE' && !p.enabled) ?? false
+  const offNames = [kakaoOff ? '카카오' : null, googleOff ? 'Google' : null].filter(Boolean).join('·')
 
   return (
     <div className="flex flex-col gap-3.5">
@@ -22,12 +25,13 @@ export function SocialLoginButtons() {
         <span className="h-px flex-1 bg-line" />
       </div>
       <div className="flex gap-2">
-        {kakaoEnabled ? (
+        {(
           <button
             type="button"
             aria-label="카카오로 계속하기"
+            disabled={kakaoOff}
             onClick={() => startSocialLogin('KAKAO')}
-            className="flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-lg px-2 text-body-min font-semibold"
+            className="flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-lg px-2 text-body-min font-semibold disabled:opacity-50"
             style={{ background: '#FEE500', color: '#191919' }}
           >
             <svg width={18} height={18} viewBox="0 0 24 24" aria-hidden="true">
@@ -38,13 +42,14 @@ export function SocialLoginButtons() {
             </svg>
             카카오
           </button>
-        ) : null}
-        {googleEnabled ? (
+        )}
+        {(
           <button
             type="button"
             aria-label="Google로 계속하기"
+            disabled={googleOff}
             onClick={() => startSocialLogin('GOOGLE')}
-            className="flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-lg border border-line-2 px-2 text-body-min font-semibold"
+            className="flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-lg border border-line-2 px-2 text-body-min font-semibold disabled:opacity-50"
             style={{ background: '#fff', color: '#1F1F1F' }}
           >
             <svg width={18} height={18} viewBox="0 0 24 24" aria-hidden="true">
@@ -67,8 +72,9 @@ export function SocialLoginButtons() {
             </svg>
             Google
           </button>
-        ) : null}
+        )}
       </div>
+      <p className="t-cap min-h-6 text-center text-ink-3">{offNames ? `${offNames} 로그인은 지금 사용할 수 없어요` : ''}</p>
     </div>
   )
 }
