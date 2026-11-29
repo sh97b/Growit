@@ -503,6 +503,9 @@ export function CoachResultView({
 
         <FeedbackRow
           question="이 회고가 도움됐나요?"
+          variant="text"
+          positiveLabel="도움돼요"
+          negativeLabel="아쉬워요"
           status={result.feedback === 'HELPFUL' ? 'positive' : result.feedback === 'NOT_HELPFUL' ? 'negative' : null}
           pending={feedbackMutation.isPending}
           onPositive={() => handleFeedback('HELPFUL')}
@@ -551,6 +554,9 @@ export function CoachResultView({
       <div className="order-6">
         <FeedbackRow
           question="이 회고가 도움됐나요?"
+          variant="text"
+          positiveLabel="도움돼요"
+          negativeLabel="아쉬워요"
           status={result.feedback === 'HELPFUL' ? 'positive' : result.feedback === 'NOT_HELPFUL' ? 'negative' : null}
           pending={feedbackMutation.isPending}
           onPositive={() => handleFeedback('HELPFUL')}

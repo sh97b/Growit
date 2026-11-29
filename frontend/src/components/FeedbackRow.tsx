@@ -17,7 +17,7 @@ type Props = {
   pending?: boolean
   onPositive: () => void
   onNegative: () => void
-  /** 아이콘(엄지)인지 글자 버튼("맞아요"/"달라요")인지. 기본 thumbs. */
+  /** 글자 버튼(아이콘+"맞아요"/"달라요")이 기본이다. thumbs(아이콘만)는 뜻을 알 수 없어 쓰지 않는다. */
   variant?: 'thumbs' | 'text'
   /** 해석 카드 머리줄처럼 좁은 자리용: 윗줄 없이 작은 글자·낮은 버튼. */
   compact?: boolean
@@ -56,7 +56,7 @@ export function FeedbackRow({
   pending = false,
   onPositive,
   onNegative,
-  variant = 'thumbs',
+  variant = 'text',
   compact = false,
   positiveLabel,
   negativeLabel,
@@ -181,12 +181,13 @@ export function FeedbackRow({
                         aria-pressed={status === 'positive'}
                         onClick={handlePositive}
                         className={[
-                          compact ? 'inline-flex min-h-8 flex-none items-center justify-center whitespace-nowrap rounded-lg border px-3 t-cap font-medium text-ink hover:bg-[color-mix(in_srgb,var(--color-ink)_6%,white)]' : 'inline-flex min-h-10 flex-none items-center justify-center whitespace-nowrap rounded-lg border px-4 t-sub font-medium text-ink hover:bg-[color-mix(in_srgb,var(--color-ink)_6%,white)]',
+                          compact ? 'inline-flex min-h-8 flex-none items-center justify-center gap-1 whitespace-nowrap rounded-lg border px-3 t-cap font-medium text-ink hover:bg-[color-mix(in_srgb,var(--color-ink)_6%,white)]' : 'inline-flex min-h-11 flex-none items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border px-4 lg:min-h-10 t-sub font-medium text-ink hover:bg-[color-mix(in_srgb,var(--color-ink)_6%,white)]',
                           status === 'positive'
                             ? 'border-base bg-[color-mix(in_srgb,var(--color-base)_12%,white)]'
                             : 'border-line-2 bg-white',
                         ].join(' ')}
                       >
+                        <ThumbsUpIcon width={compact ? 14 : 16} height={compact ? 14 : 16} aria-hidden="true" />
                         {positiveLabel ?? '맞아요'}
                       </button>
                       <button
@@ -194,12 +195,13 @@ export function FeedbackRow({
                         aria-pressed={status === 'negative' || status === 'edited'}
                         onClick={handleNegative}
                         className={[
-                          compact ? 'inline-flex min-h-8 flex-none items-center justify-center whitespace-nowrap rounded-lg border px-3 t-cap font-medium text-ink hover:bg-[color-mix(in_srgb,var(--color-ink)_6%,white)]' : 'inline-flex min-h-10 flex-none items-center justify-center whitespace-nowrap rounded-lg border px-4 t-sub font-medium text-ink hover:bg-[color-mix(in_srgb,var(--color-ink)_6%,white)]',
+                          compact ? 'inline-flex min-h-8 flex-none items-center justify-center gap-1 whitespace-nowrap rounded-lg border px-3 t-cap font-medium text-ink hover:bg-[color-mix(in_srgb,var(--color-ink)_6%,white)]' : 'inline-flex min-h-11 flex-none items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border px-4 lg:min-h-10 t-sub font-medium text-ink hover:bg-[color-mix(in_srgb,var(--color-ink)_6%,white)]',
                           status === 'negative' || status === 'edited'
                             ? 'border-base bg-[color-mix(in_srgb,var(--color-base)_12%,white)]'
                             : 'border-line-2 bg-white',
                         ].join(' ')}
                       >
+                        <ThumbsDownIcon width={compact ? 14 : 16} height={compact ? 14 : 16} aria-hidden="true" />
                         {negativeLabel ?? '달라요'}
                       </button>
                     </>
