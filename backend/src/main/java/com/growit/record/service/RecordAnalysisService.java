@@ -68,7 +68,14 @@ public class RecordAnalysisService {
 			List.of("다시 연습", "복습", "꾸준히", "자신 있는 곳", "한 번 더 연습", "한 번 더 해");
 	private static final int NEXT_ACTION_REASON_MAX = 40;
 	/** 강한 칭찬 어간(변형 어미도 잡는다: 해내셨군요, 대단한 걸음이에요). 어려움을 넘겼거나 새로 해 본 일, 뚜렷한 진전이 있을 때만 어울려, 평범한 기록에서는 과한 칭찬으로 본다. */
-	static final List<String> WARM_STRONG = List.of("멋져", "대단", "해내", "해냈", "자랑스러", "잘하셨", "잘했", "장해", "큰 걸음", "큰 진전");
+	static final List<String> WARM_STRONG = List.of("멋져", "대단", "해내", "해냈", "자랑스러", "잘하셨", "잘했", "장해", "큰 걸음", "큰 진전", "박수");
+	/** 성취형 support에 하나는 있어야 하는 직접 인정 어간. "자랑스러워할 만해요"처럼 간접적인 표현은 칭찬으로 안 읽혀 뺐다. */
+	static final List<String> ACHIEVEMENT_RECOGNITION = List.of("멋져", "대단", "해내", "해냈", "잘하셨", "잘했", "박수");
+	/** 위로형(힘든 날) support에 하나는 있어야 하는 어간: 그 정도도 괜찮다·충분하다고 알아주는 말. */
+	static final List<String> COMFORT_REQUIRED = List.of("괜찮", "충분", "고생", "애쓰", "애썼", "수고");
+	/** 위로형 support에 쓰면 안 되는 칭찬·평가형 어간. */
+	static final List<String> COMFORT_FORBIDDEN = List.of("멋져", "대단", "자랑스러", "좋아 보", "좋은 흐름", "좋은 시작", "잘하셨", "잘했", "훌륭");
+	static final String COMFORT_CORRECTION = "힘든 날의 기록이므로 칭찬·평가 대신 그 정도도 괜찮다·충분하다고 알아주는 말(괜찮아요, 충분해요, 고생하셨어요)로 써요";
 	/** 부드러운 따뜻한 표현의 어간(공감·가벼운 인정). 평범한 기록에도 쓸 수 있다. */
 	static final List<String> WARM_SOFT = List.of("수고", "고생", "애쓰", "애썼", "괜찮", "충분", "응원", "다행", "좋았겠", "좋아 보",
 			"편안했겠", "좋은 시작", "좋은 흐름", "이어 가");
@@ -90,7 +97,7 @@ public class RecordAnalysisService {
 	/** 이 말(어간)은 이번 기록 본문·막힌 점에 있을 때만 support·change에 쓸 수 있다(기록에 없는 행동·정도를 덧붙이지 않게). */
 	static final List<String> UNGROUNDED_STEMS = List.of("집중", "열심히", "꾸준", "최선", "끝까지");
 	/** 성취형 기록의 support에 강한 인정이 하나도 없을 때 재호출에 붙이는 교정 문구. */
-	static final String ACHIEVEMENT_CORRECTION = "성취한 기록이므로 구체적 사실을 짚은 같은 문장 안에서 해내셨군요·대단한 걸음이에요 같은 직접 인정을 한 번 풀어 써요";
+	static final String ACHIEVEMENT_CORRECTION = "성취한 기록이므로 구체적 사실을 짚는 같은 문장 안에서 \"~다니 대단해요\", \"해내셨군요\", \"멋져요\" 같은 직접 인정을 자연스럽게 한 번 써요";
 	private static final String UNGROUNDED_PREFIX = "기록에 없는 말";
 	/** nextAction이 활동에 딸린 부가 작업(메모·정리 등)을 권할 때의 낱말. 이번 기록·분야 이름·목표에 같은 어간이 있으면 통과한다. */
 	static final List<String> NEXT_ACTION_META_WORDS = List.of("메모", "정리", "요약", "복습", "기록해", "적어", "노트", "일기", "계획",
@@ -108,12 +115,12 @@ public class RecordAnalysisService {
 	static final List<String> REPORT_STYLE_PHRASES = List.of("알 수 있어요", "알 수 있습니다", "주목해요", "기억해요", "느껴져요",
 			"잘 드러", "과정이 보여", "점이에요", "기록이에요", "보여요");
 	static final String FALLBACK_SUPPORT_HARD = "힘든 날에도 기록을 남기셨군요. 오늘은 이걸로 충분해요. 고생하셨어요.";
-	static final String FALLBACK_SUPPORT_ACHIEVEMENT = "어려웠던 걸 해내셨군요. 대단한 걸음이에요.";
+	static final String FALLBACK_SUPPORT_ACHIEVEMENT = "어려웠던 걸 해내셨군요. 대단해요.";
 	static final String FALLBACK_SUPPORT_GOOD = "오늘도 기록을 이어 가셨군요. 좋은 흐름이에요.";
 	static final String FALLBACK_SUPPORT_NORMAL = "오늘도 한 줄 남기셨네요. 이어 가는 것만으로 충분해요.";
 	private static final String PROMPT_RESOURCE_NAME = "record-analysis-system.txt";
 	/** prompts/record-analysis-system.txt의 내용을 바꿀 때마다 올린다. 저장된 결과가 어떤 지시문으로 만들어졌는지 추적하기 위해서다. */
-	static final int PROMPT_VERSION = 15;
+	static final int PROMPT_VERSION = 16;
 
 	private final ActivityRecordRepository activityRecordRepository;
 	private final HobbyRepository hobbyRepository;
@@ -213,6 +220,13 @@ public class RecordAnalysisService {
 				log.warn("NEXT_ACTION_DROPPED recordId={} reason=META matched={}", input.recordId(),
 						outcome.nextActionMeta());
 			}
+			if (outcome.analysis().nextAction() == null) {
+				// 카드가 안 뜬 이유를 운영에서 볼 수 있게 한다(사용자 글은 남기지 않는다).
+				String drop = outcome.nextActionDrop();
+				String cause = drop == null ? "UNKNOWN" : "MISSING".equals(drop) ? "FIRST_MISSING"
+						: "RETRY_LOST".equals(drop) ? "RETRY_LOST" : "DROPPED_" + drop;
+				log.warn("NEXT_ACTION_MISSING recordId={} cause={}", input.recordId(), cause);
+			}
 			analysis = outcome.supportIssue() == null ? outcome.analysis() : withFallbackSupport(outcome, input);
 		} catch (AiLimitException e) {
 			// 하루 한도 때문에 건너뛴 것은 화면에서 "한도"로 따로 안내하려고 실패 이유를 남긴다.
@@ -255,30 +269,60 @@ public class RecordAnalysisService {
 		log.warn("SUPPORT_RETRY recordId={} achievement={} reason={}", input.recordId(),
 				input.payload().record().achievement(), reason);
 		String corrected = systemPrompt + "\n\n[교정 지시] 직전 응답의 " + target + "이 규칙을 어겼어요: " + reason
-				+ ". 같은 입력으로 규칙을 지켜 JSON 객체 하나만 다시 응답해요.";
+				+ ". 같은 입력으로 규칙을 지켜 JSON 객체 하나만 다시 응답해요. 고치라는 필드 말고 다른 필드는 그대로 두고, 전체 JSON 형식을 유지해요.";
+		ValidationOutcome second;
 		try {
 			AiCallResult result = aiCallService.call(userId, AiResultType.ANALYSIS, corrected, input.payload(), true);
-			ValidationOutcome second = validateOutcome(result.content(), input.allowedHistoryIds(), result.model(),
-					input.recordId(), input.corpus(), input.roadmapItemIds(), input.payload().record(),
-					input.payload().hobby());
-			if (second.supportIssue() == null) {
-				return second;
-			}
-			// (아래: support가 다시 실패한 경우 — 말투·부가 작업 위반만 있던 첫 결과가 더 낫다.)
-			// 과한 칭찬은 문장 자체는 규칙에 맞으므로, 다시 불러도 같으면 그대로 두고 경고만 남긴다.
-			if (second.overpraise()) {
-				return acceptedWithOverpraise(second, input);
-			}
-			return first.overpraise() ? acceptedWithOverpraise(first, input) : first;
+			second = validateOutcome(result.content(), input.allowedHistoryIds(), result.model(), input.recordId(),
+					input.corpus(), input.roadmapItemIds(), input.payload().record(), input.payload().hobby());
 		} catch (RuntimeException e) {
 			return first.overpraise() ? acceptedWithOverpraise(first, input) : first;
 		}
+		ValidationOutcome chosen;
+		if (second.supportIssue() == null) {
+			chosen = second;
+		} else if (second.overpraise()) {
+			// 과한 칭찬은 문장 자체는 규칙에 맞으므로, 다시 불러도 같으면 그대로 두고 경고만 남긴다.
+			chosen = acceptedWithOverpraise(second, input);
+		} else {
+			// support가 다시 실패하면 말투·부가 작업 위반만 있던 첫 결과가 더 낫다.
+			chosen = first.overpraise() ? acceptedWithOverpraise(first, input) : first;
+		}
+		return mergeNextAction(chosen, first, second);
+	}
+
+	/**
+	 * 재호출은 support·change를 고치려는 것이라 nextAction은 첫 응답에서 검증을 통과한 것을 그대로 쓴다(재호출 응답에 nextAction이
+	 * 없거나 틀려도 잃지 않는다). 첫 응답의 nextAction이 없을 때만(부가 작업 위반으로 재호출한 경우 포함) 재호출의 값을 쓴다.
+	 */
+	private ValidationOutcome mergeNextAction(ValidationOutcome chosen, ValidationOutcome first, ValidationOutcome second) {
+		StoredNextAction next;
+		String meta;
+		String drop;
+		if (first.analysis().nextAction() != null) {
+			next = first.analysis().nextAction();
+			meta = null;
+			drop = null;
+		} else if (first.nextActionMeta() == null && second.analysis().nextAction() == null) {
+			next = null;
+			meta = null;
+			drop = first.nextActionDrop();
+		} else {
+			next = second.analysis().nextAction();
+			meta = second.nextActionMeta();
+			drop = next != null ? null : "MISSING".equals(second.nextActionDrop()) ? "RETRY_LOST" : second.nextActionDrop();
+		}
+		StoredAnalysis a = chosen.analysis();
+		StoredAnalysis merged = new StoredAnalysis(a.title(), a.tags(), a.relatedRecordIds(), a.change(), a.tagsFeedback(),
+				a.changeFeedback(), a.promptVersion(), a.model(), next, a.roadmapSuggestion());
+		return new ValidationOutcome(merged, chosen.supportIssue(), chosen.evidenceId(), chosen.overpraise(),
+				chosen.textIssue(), meta, chosen.styleRule(), drop);
 	}
 
 	private ValidationOutcome acceptedWithOverpraise(ValidationOutcome outcome, AnalysisInput input) {
 		log.warn("SUPPORT_OVERPRAISE recordId={} achievement={}", input.recordId(), input.payload().record().achievement());
 		return new ValidationOutcome(outcome.analysis(), null, outcome.evidenceId(), false, null, outcome.nextActionMeta(),
-				outcome.styleRule());
+				outcome.styleRule(), outcome.nextActionDrop());
 	}
 
 	private StoredAnalysis withFallbackSupport(ValidationOutcome outcome, AnalysisInput input) {
@@ -299,7 +343,7 @@ public class RecordAnalysisService {
 
 	/** supportIssue가 null이 아니면 support가 규칙을 어긴 것이다(evidenceId는 그때 기본 문장을 붙일 근거 기록). */
 	private record ValidationOutcome(StoredAnalysis analysis, String supportIssue, Long evidenceId,
-			boolean overpraise, String textIssue, String nextActionMeta, String styleRule) {
+			boolean overpraise, String textIssue, String nextActionMeta, String styleRule, String nextActionDrop) {
 	}
 
 	/**
@@ -428,17 +472,20 @@ public class RecordAnalysisService {
 
 		// nextAction이 이상해도 나머지 결과는 살린다(전체 실패 금지).
 		lastNextActionMeta.remove();
+		lastNextActionDrop.remove();
 		StoredNextAction nextAction = sanitizeNextAction(node.path("nextAction"), nextActionEvidenceIds, corpus,
 				recordId, record, hobby);
 		String nextActionMeta = lastNextActionMeta.get();
+		String nextActionDrop = nextAction == null ? lastNextActionDrop.get() : null;
 		lastNextActionMeta.remove();
+		lastNextActionDrop.remove();
 
 		StoredRoadmapSuggestion suggestion = sanitizeRoadmapSuggestion(node.path("roadmapSuggestion"), roadmapItemIds,
 				recordId);
 		StoredAnalysis analysis = new StoredAnalysis(title, tags, relatedRecordIds, changeOutcome.change(), null, null,
 				PROMPT_VERSION, model, nextAction, suggestion);
 		return new ValidationOutcome(analysis, changeOutcome.supportIssue(), changeOutcome.evidenceId(),
-				changeOutcome.overpraise(), changeOutcome.textIssue(), nextActionMeta, changeOutcome.styleRule());
+				changeOutcome.overpraise(), changeOutcome.textIssue(), nextActionMeta, changeOutcome.styleRule(), nextActionDrop);
 	}
 
 	/** 입력으로 준 미완료 항목의 id만 받는다(남의 것·이미 체크한 것·지어낸 id는 버린다). 자동 체크는 하지 않는다. */
@@ -556,6 +603,9 @@ public class RecordAnalysisService {
 	/** 직전 sanitizeNextAction이 부가 작업 낱말로 버린 제안의 낱말(없으면 null). 호출 스레드 안에서만 쓴다. */
 	private final ThreadLocal<String> lastNextActionMeta = new ThreadLocal<>();
 
+	/** 직전 sanitizeNextAction이 nextAction을 버린 이유(MISSING·RANGE·META 등). NEXT_ACTION_MISSING 로그의 cause에 쓴다. */
+	private final ThreadLocal<String> lastNextActionDrop = new ThreadLocal<>();
+
 	/** 형식·길이·금지어·관찰체를 검사해 통과하면 다듬은 글을, 아니면 null을 준다(버릴 때마다 필드와 이유를 로그로 남긴다). */
 	private String sanitizeChangeField(JsonNode node, String field, int maxLength, Long recordId, boolean requireWarm,
 			AnalysisRecordInput record) {
@@ -595,14 +645,31 @@ public class RecordAnalysisService {
 			return dropField(recordId, field, "UNGROUNDED", node, value.length(),
 					UNGROUNDED_PREFIX + "(" + ungrounded + ")을 덧붙임. 이번 기록에 적힌 행동·상태·정도만 써요");
 		}
+		if (requireWarm && record != null && isComfort(record)) {
+			if (COMFORT_FORBIDDEN.stream().anyMatch(value::contains)) {
+				return dropField(recordId, field, "COMFORT_PRAISE", node, value.length(), COMFORT_CORRECTION);
+			}
+			if (COMFORT_REQUIRED.stream().noneMatch(value::contains)) {
+				return dropField(recordId, field, "COMFORT_MISSING", node, value.length(), COMFORT_CORRECTION);
+			}
+		}
 		if (requireWarm && WARM_PHRASES.stream().noneMatch(value::contains)) {
 			return dropField(recordId, field, "NOT_WARM", node, value.length(),
 					"따뜻한 직접 표현(" + String.join(", ", WARM_PHRASES) + ") 중 하나가 없음");
 		}
-		if (requireWarm && record != null && record.achievement() && WARM_STRONG.stream().noneMatch(value::contains)) {
+		if (requireWarm && record != null && record.achievement() && ACHIEVEMENT_RECOGNITION.stream().noneMatch(value::contains)) {
 			return dropField(recordId, field, "NO_RECOGNITION", node, value.length(), ACHIEVEMENT_CORRECTION);
 		}
 		return value;
+	}
+
+	/** 위로형 판정: 성취형이 아니고, 감정 방향이 힘듦이거나 막힌 점이 피곤·졸림·바쁨·시간 부족 같은 컨디션인 기록. */
+	static boolean isComfort(AnalysisRecordInput record) {
+		if (record.achievement()) {
+			return false;
+		}
+		return "HARD".equals(record.feelingDirection())
+				|| LOW_CONDITION_WORDS.stream().anyMatch(nullSafe(record.difficulty())::contains);
 	}
 
 	/** 성취형 판정: (막힌 점이 있고 감정 방향이 좋음) 또는 (본문에 극복 표현). 감정 방향이 힘듦이면 어느 쪽이든 성취형이 아니다(위로형 유지). */
@@ -780,6 +847,7 @@ public class RecordAnalysisService {
 		if (meta != null) {
 			// 버리는 로그는 재호출 결과까지 본 뒤 analyze()가 남긴다.
 			lastNextActionMeta.set(meta);
+			lastNextActionDrop.set("META");
 			return null;
 		}
 		if (record != null && minutes > NEXT_ACTION_MIN_MINUTES && isLowCondition(record)) {
@@ -855,6 +923,7 @@ public class RecordAnalysisService {
 
 	/** detail은 어느 필드가 몇 자였는지 같은 보충(없으면 "-"). */
 	private StoredNextAction dropped(Long recordId, String reason, JsonNode actionNode, String detail) {
+		lastNextActionDrop.set(reason);
 		log.warn("NEXT_ACTION_DROPPED recordId={} reason={} detail={} raw={}", recordId, reason, detail,
 				rawOf(actionNode));
 		return null;

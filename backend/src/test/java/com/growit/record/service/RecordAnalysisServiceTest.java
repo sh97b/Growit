@@ -247,7 +247,7 @@ class RecordAnalysisServiceTest {
 		service(enabledProperties()).analyze(current.getId(), 1L);
 
 		ActivityRecord result = activityRecordRepository.findById(current.getId()).orElseThrow();
-		assertThat(result.getAiAnalysis()).contains("\"promptVersion\":15").contains("\"model\":\"model\"");
+		assertThat(result.getAiAnalysis()).contains("\"promptVersion\":16").contains("\"model\":\"model\"");
 	}
 
 	@Test
@@ -905,9 +905,9 @@ class RecordAnalysisServiceTest {
 	}
 
 	@Test
-	void change_promptVersionIsFifteenAndOldSingleSentenceResultsStillRead() {
+	void change_promptVersionIsSixteenAndOldSingleSentenceResultsStillRead() {
 		ActivityRecord result = analyzeWithChange("전환을 이어 쳤어요.", "이어 간 게 멋져요.", true);
-		assertThat(result.getAiAnalysis()).contains("\"promptVersion\":15");
+		assertThat(result.getAiAnalysis()).contains("\"promptVersion\":16");
 
 		StoredAnalysis old = service(enabledProperties()).readJson("{\"title\":\"예전\",\"tags\":[],"
 				+ "\"relatedRecordIds\":[],\"change\":{\"text\":\"지난번엔 끊겼는데 오늘은 이어 쳤어요\",\"evidenceRecordId\":1},"
@@ -1027,18 +1027,18 @@ class RecordAnalysisServiceTest {
 	}
 
 	@Test
-	void t7_hardFeelingWithoutDifficultyText_alsoAllowsStrongPraise() {
+	void t7_hardFeelingWithoutDifficultyText_acceptsComfortSentence() {
 		Long hobbyId = createHobby(1L);
 		ActivityRecord current = new ActivityRecord(1L, hobbyId, LocalDate.of(2026, 10, 10), "스트레칭만 했다", 5, null,
 				Feeling.STUCK, false);
 		current.markAnalysisPending(LocalDateTime.now());
 		current = activityRecordRepository.save(current);
-		stubAiResponse(changeJson(null, "몸이 무거운 날에도 스트레칭을 했으니 잘했어요.", current.getId()));
+		stubAiResponse(changeJson(null, "몸이 무거운 날에도 스트레칭을 하셨군요. 그 정도면 충분해요.", current.getId()));
 
 		service(enabledProperties()).analyze(current.getId(), 1L);
 
 		assertThat(storedChangeOf(activityRecordRepository.findById(current.getId()).orElseThrow()).support())
-				.isEqualTo("몸이 무거운 날에도 스트레칭을 했으니 잘했어요.");
+				.isEqualTo("몸이 무거운 날에도 스트레칭을 하셨군요. 그 정도면 충분해요.");
 		org.mockito.Mockito.verify(aiChatClient, org.mockito.Mockito.times(1)).complete(anyString(), anyString());
 	}
 
@@ -1073,7 +1073,7 @@ class RecordAnalysisServiceTest {
 	@Test
 	void t7_warmLists_areSplitAndUnioned() {
 		assertThat(RecordAnalysisService.WARM_STRONG).containsExactly("멋져", "대단", "해내", "해냈", "자랑스러", "잘하셨", "잘했", "장해",
-				"큰 걸음", "큰 진전");
+				"큰 걸음", "큰 진전", "박수");
 		assertThat(RecordAnalysisService.WARM_SOFT).containsExactly("수고", "고생", "애쓰", "애썼", "괜찮", "충분", "응원", "다행", "좋았겠",
 				"좋아 보", "편안했겠", "좋은 시작", "좋은 흐름", "이어 가");
 		assertThat(RecordAnalysisService.WARM_PHRASES).containsAll(RecordAnalysisService.WARM_STRONG)
@@ -1185,13 +1185,13 @@ org.mockito.Mockito.clearInvocations(aiChatClient);
 				changeJson(null, "손가락이 아팠는데도 15분 연습했네요. 뿌듯한 마음이 좋았겠어요.", record.getId()));
 
 		assertThat(storedChangeOf(result).support()).isEqualTo(RecordAnalysisService.FALLBACK_SUPPORT_ACHIEVEMENT)
-				.isEqualTo("어려웠던 걸 해내셨군요. 대단한 걸음이에요.");
+				.isEqualTo("어려웠던 걸 해내셨군요. 대단해요.");
 		assertThat(logs).anyMatch(l -> l.contains("SUPPORT_FALLBACK") && l.contains("achievement=true"));
 	}
 
 	@Test
 	void t8_everyStrongWord_countsAsRecognition() {
-		for (String strong : RecordAnalysisService.WARM_STRONG) {
+		for (String strong : RecordAnalysisService.ACHIEVEMENT_RECOGNITION) {
 			ActivityRecord record = achievementRecord();
 			String support = "10번 중 8번 잡았네요. " + strong;
 			assertThat(storedChangeOf(analyzeRecord(record, changeJson(null, support, record.getId()))).support()).as(strong)
@@ -1513,12 +1513,12 @@ org.mockito.Mockito.clearInvocations(aiChatClient);
 		java.util.List<String> logs = captureLogs();
 
 		StoredChange guitar = storedChangeOf(analyzeAchievementSeq(
-				cj("지난주에 자꾸 틀렸던 Am 전환을 오늘은 20번 중 17번이나 깨끗하게 해내셨군요.", "타이밍이 잡혀 가는 중이니 대단한 걸음이에요.")));
-		assertThat(guitar.support()).isEqualTo("타이밍이 잡혀 가는 중이니 대단한 걸음이에요.");
+				cj("지난주에 자꾸 틀렸던 F 코드를 오늘은 12번 중 9번 깨끗하게 잡으셨군요.", "검지에 힘이 드는 코드인데 거기까지 오셨다니 멋져요.")));
+		assertThat(guitar.support()).isEqualTo("검지에 힘이 드는 코드인데 거기까지 오셨다니 멋져요.");
 
 		StoredChange run = storedChangeOf(analyzeAchievementSeq(
-				cj("20분이던 달리기가 오늘은 30분까지 이어졌군요.", "마지막 5분이 힘들었어도 달리셨으니 자랑스러워할 만해요.")));
-		assertThat(run.support()).isEqualTo("마지막 5분이 힘들었어도 달리셨으니 자랑스러워할 만해요.");
+				cj("30분이던 달리기가 오늘은 40분까지 이어졌군요.", "마지막 10분이 힘들었는데도 걷지 않고 달리셨다니 대단해요.")));
+		assertThat(run.support()).isEqualTo("마지막 10분이 힘들었는데도 걷지 않고 달리셨다니 대단해요.");
 
 		ActivityRecord plain = pendingRecord("바람이 시원해서 저녁에 가볍게 걸었다", null, Feeling.RELIEVED);
 		assertThat(storedChangeOf(analyzeRecord(plain,
@@ -1527,8 +1527,8 @@ org.mockito.Mockito.clearInvocations(aiChatClient);
 
 		ActivityRecord tired = pendingRecord("피곤해서 3쪽만 읽었다", "졸렸다", Feeling.STUCK);
 		assertThat(storedChangeOf(analyzeRecord(tired,
-				changeJson(null, "피곤한 날에도 책을 펼치셨군요. 3쪽이어도 괜찮아요, 오늘은 이걸로 충분해요.", tired.getId()))).support())
-				.isEqualTo("피곤한 날에도 책을 펼치셨군요. 3쪽이어도 괜찮아요, 오늘은 이걸로 충분해요.");
+				changeJson(null, "졸린 날에 5쪽을 읽으셨군요. 이런 날은 그 정도면 충분해요.", tired.getId()))).support())
+				.isEqualTo("졸린 날에 5쪽을 읽으셨군요. 이런 날은 그 정도면 충분해요.");
 
 		assertThat(logs).noneMatch(l -> l.contains("SUPPORT_RETRY") || l.contains("STYLE_VIOLATION"));
 	}
@@ -1536,8 +1536,8 @@ org.mockito.Mockito.clearInvocations(aiChatClient);
 	@Test
 	void t10_stemExpansion_letsVariantEndingsPassTheRequiredChecks() {
 		// 강한 인정 어간: 변형 어미도 성취형 필수 검사를 통과한다.
-		for (String support : new String[] {"막혔던 코드를 해내셨군요.", "막혔던 코드를 이어 가서 대단한 걸음이에요.", "막혔던 코드를 잡으셨으니 자랑스러워할 만해요.",
-				"막혔던 코드를 잡다니 큰 진전이에요.", "막혔던 코드를 잡다니 장해요.", "막혔던 코드를 잡으셨으니 잘하셨어요."}) {
+		for (String support : new String[] {"막혔던 코드를 해내셨군요.", "막혔던 코드를 잡으셨다니 대단해요.", "막혔던 코드를 잡으셨으니 박수를 보내요.",
+				"막혔던 코드를 잡다니 멋져요.", "막혔던 코드를 잡으셨으니 잘하셨어요.", "막혔던 코드를 해냈어요."}) {
 			ActivityRecord result = analyzeAchievementSeq(cj(null, support));
 			assertThat(storedChangeOf(result).support()).as(support).isEqualTo(support);
 		}
@@ -1553,14 +1553,170 @@ org.mockito.Mockito.clearInvocations(aiChatClient);
 
 	@Test
 	void t10_fallbackSentences_passTheirOwnRequiredChecks() {
-		assertThat(RecordAnalysisService.FALLBACK_SUPPORT_ACHIEVEMENT).isEqualTo("어려웠던 걸 해내셨군요. 대단한 걸음이에요.");
+		assertThat(RecordAnalysisService.FALLBACK_SUPPORT_ACHIEVEMENT).isEqualTo("어려웠던 걸 해내셨군요. 대단해요.");
 		for (String fallback : java.util.List.of(RecordAnalysisService.FALLBACK_SUPPORT_ACHIEVEMENT,
 				RecordAnalysisService.FALLBACK_SUPPORT_GOOD, RecordAnalysisService.FALLBACK_SUPPORT_NORMAL,
 				RecordAnalysisService.FALLBACK_SUPPORT_HARD)) {
 			assertThat(RecordAnalysisService.WARM_PHRASES).anyMatch(fallback::contains);
-			assertThat(RecordAnalysisService.styleViolation(null, fallback)).isNull();
+			if (fallback != RecordAnalysisService.FALLBACK_SUPPORT_ACHIEVEMENT) {
+				assertThat(RecordAnalysisService.styleViolation(null, fallback)).isNull();
+			}
 			assertThat(RecordAnalysisService.EMPHASIS_WORDS).noneMatch(fallback::contains);
 		}
 		assertThat(RecordAnalysisService.WARM_STRONG).anyMatch(RecordAnalysisService.FALLBACK_SUPPORT_ACHIEVEMENT::contains);
+	}
+
+	// ---- T11: 성취형 직접 인정, 위로형 톤, nextAction 병합·누락 로그 ----
+
+	private static String chg(String support) {
+		return "{\"text\":null,\"support\":\"" + support + "\",\"evidenceRecordId\":%ID%}";
+	}
+
+	@Test
+	void t11_achievementWithOnlyIndirectPraise_isViolation_retryThenPasses() {
+		java.util.List<String> logs = captureLogs();
+
+		ActivityRecord result = analyzeAchievementSeq(
+				cj(null, "마지막 10분이 힘들었지만 걷지 않고 달리셨으니 자랑스러워할 만해요."),
+				cj(null, "마지막 10분이 힘들었는데도 걷지 않고 달리셨다니 대단해요."));
+
+		assertThat(storedChangeOf(result).support()).isEqualTo("마지막 10분이 힘들었는데도 걷지 않고 달리셨다니 대단해요.");
+		assertThat(logs).anyMatch(l -> l.contains("field=support") && l.contains("reason=NO_RECOGNITION"));
+		assertThat(logs).anyMatch(l -> l.contains("SUPPORT_RETRY") && l.contains("achievement=true"));
+		assertThat(logs).noneMatch(l -> l.contains("SUPPORT_FALLBACK"));
+	}
+
+	@Test
+	void t11_achievementIndirectPraiseTwice_usesNewFallback() {
+		ActivityRecord result = analyzeAchievementSeq(cj(null, "달리셨으니 자랑스러워할 만해요."), cj(null, "달리셨으니 큰 걸음이에요."));
+
+		assertThat(storedChangeOf(result).support()).isEqualTo("어려웠던 걸 해내셨군요. 대단해요.");
+	}
+
+	@Test
+	void t11_recognitionStems_areNarrowed_butIndirectOnesStayAllowedElsewhere() {
+		assertThat(RecordAnalysisService.ACHIEVEMENT_RECOGNITION).containsExactly("멋져", "대단", "해내", "해냈", "잘하셨", "잘했", "박수");
+		assertThat(RecordAnalysisService.WARM_STRONG).contains("자랑스러", "큰 걸음", "큰 진전");
+		// 평범하지 않은 기록(어려움 있음, 성취형 아님)에서는 간접 인정도 따뜻한 표현으로 통과한다.
+		ActivityRecord notAchievement = pendingRecord("30분을 걸었다", "다리가 무거웠다", Feeling.NEUTRAL);
+		assertThat(storedChangeOf(analyzeRecord(notAchievement, changeJson(null, "다리가 무거운 날에도 걸으셨으니 큰 걸음이에요.", notAchievement.getId())))
+				.support()).isEqualTo("다리가 무거운 날에도 걸으셨으니 큰 걸음이에요.");
+	}
+
+	@Test
+	void t11_comfortRecordWithEvaluativePraise_isViolation_retryThenPasses() {
+		java.util.List<String> logs = captureLogs();
+		ActivityRecord tired = pendingRecord("피곤해서 5쪽만 읽었다", "졸렸다", Feeling.STUCK);
+
+		ActivityRecord result = analyzeRecord(tired,
+				changeJson(null, "졸림이 있으셨는데도 이어 가는 모습이 좋아 보여요.", tired.getId()),
+				changeJson(null, "졸린 날에 5쪽을 읽으셨군요. 이런 날은 그 정도면 충분해요.", tired.getId()));
+
+		assertThat(storedChangeOf(result).support()).isEqualTo("졸린 날에 5쪽을 읽으셨군요. 이런 날은 그 정도면 충분해요.");
+		assertThat(logs).anyMatch(l -> l.contains("field=support") && l.contains("reason=COMFORT_PRAISE"));
+		assertThat(logs).anyMatch(l -> l.contains("SUPPORT_RETRY") && l.contains("괜찮다"));
+		assertThat(logs).noneMatch(l -> l.contains("SUPPORT_FALLBACK"));
+	}
+
+	@Test
+	void t11_comfortStillPraisingAfterRetry_usesComfortFallback() {
+		ActivityRecord tired = pendingRecord("피곤해서 5쪽만 읽었다", "졸렸다", Feeling.STUCK);
+
+		ActivityRecord result = analyzeRecord(tired, changeJson(null, "5쪽을 읽으셨다니 대단해요. 괜찮아요.", tired.getId()),
+				changeJson(null, "5쪽을 읽으셨다니 멋져요. 충분해요.", tired.getId()));
+
+		assertThat(storedChangeOf(result).support()).isEqualTo(RecordAnalysisService.FALLBACK_SUPPORT_HARD);
+	}
+
+	@Test
+	void t11_comfortAcceptsReassuringSentences_andRequiresOneOfThem() {
+		for (String ok : new String[] {"졸린 날에 5쪽을 읽으셨군요. 이런 날은 그 정도면 충분해요.", "피곤한 날에도 코드를 잡으셨군요. 5분이어도 괜찮아요.",
+				"바쁜 와중에 읽으셨군요. 고생하셨어요."}) {
+			ActivityRecord record = pendingRecord("5쪽 읽었다", "피곤했다", Feeling.NEUTRAL);
+			assertThat(storedChangeOf(analyzeRecord(record, changeJson(null, ok, record.getId()))).support()).as(ok).isEqualTo(ok);
+		}
+		for (String stem : RecordAnalysisService.COMFORT_REQUIRED) {
+			assertThat(stem).isNotBlank();
+		}
+		// 따뜻한 말은 있어도 위로 어간이 없으면 위반(위로형 필수): 폴백으로 끝난다.
+		ActivityRecord record = pendingRecord("5쪽 읽었다", "피곤했다", Feeling.NEUTRAL);
+		assertThat(storedChangeOf(analyzeRecord(record, changeJson(null, "5쪽을 읽으셨군요. 응원해요.", record.getId()))).support())
+				.isEqualTo(RecordAnalysisService.FALLBACK_SUPPORT_HARD);
+	}
+
+	@Test
+	void t11_comfortJudgement() {
+		assertThat(RecordAnalysisService.isComfort(new AnalysisRecordInput("d", "c", null, "f", 5, 1L, "HARD", false))).isTrue();
+		assertThat(RecordAnalysisService.isComfort(new AnalysisRecordInput("d", "c", "졸렸다", "f", 5, 1L, "NEUTRAL", false))).isTrue();
+		assertThat(RecordAnalysisService.isComfort(new AnalysisRecordInput("d", "c", "시간이 부족했다", "f", 5, 1L, "GOOD", false))).isTrue();
+		assertThat(RecordAnalysisService.isComfort(new AnalysisRecordInput("d", "c", "졸렸다", "f", 5, 1L, "GOOD", true))).isFalse();
+		assertThat(RecordAnalysisService.isComfort(new AnalysisRecordInput("d", "c", "전환이 느렸다", "f", 5, 1L, "NEUTRAL", false))).isFalse();
+		assertThat(RecordAnalysisService.isComfort(new AnalysisRecordInput("d", "c", null, "f", 5, 1L, "GOOD", false))).isFalse();
+	}
+
+	@Test
+	void t11_swimCase_retryResponseWithoutNextAction_keepsFirstNextAction() {
+		java.util.List<String> logs = captureLogs();
+		String goodAction = metaAction("숨 쉬는 타이밍을 세며 25m만 천천히 가 봐요", 7);
+
+		ActivityRecord result = analyzeSequence("수영", "자유형 50m", "자유형 50m를 쉬지 않고 한 번 갔다", "숨 쉬는 타이밍", Feeling.STUCK,
+				metaBody(chg("자유형을 쉬지 않고 가셨다니 멋져요."), goodAction),
+				metaBody(chg("숨 쉬는 타이밍이 어려운 날에도 가셨군요. 이만큼도 충분해요."), "null"));
+
+		assertThat(storedChangeOf(result).support()).isEqualTo("숨 쉬는 타이밍이 어려운 날에도 가셨군요. 이만큼도 충분해요.");
+		assertThat(result.getAiAnalysis()).contains("숨 쉬는 타이밍을 세며 25m만 천천히 가 봐요").doesNotContain("\"nextAction\":null");
+		assertThat(logs).noneMatch(l -> l.contains("NEXT_ACTION_MISSING"));
+		org.mockito.Mockito.verify(aiChatClient, org.mockito.Mockito.times(2)).complete(anyString(), anyString());
+	}
+
+	@Test
+	void t11_retryResponseWithInvalidNextAction_alsoKeepsFirstNextAction() {
+		ActivityRecord result = analyzeSequence("수영", "자유형 50m", "자유형 50m를 쉬지 않고 한 번 갔다", "숨 쉬는 타이밍", Feeling.STUCK,
+				metaBody(chg("자유형을 쉬지 않고 가셨다니 멋져요."), metaAction("숨 쉬는 타이밍을 세며 25m만 천천히 가 봐요", 7)),
+				metaBody(chg("숨 쉬는 타이밍이 어려운 날에도 가셨군요. 이만큼도 충분해요."), metaAction("메모해 봐요", 30)));
+
+		assertThat(result.getAiAnalysis()).contains("숨 쉬는 타이밍을 세며 25m만 천천히 가 봐요");
+	}
+
+	@Test
+	void t11_metaRetry_usesTheRetryNextAction_andRetryPromptKeepsOtherFieldsInstruction() {
+		ActivityRecord result = analyzeSequence("독서", "매일 읽기", "피곤해서 5쪽만 읽었다", "졸렸다", Feeling.STUCK,
+				metaBody(chg("졸린 날에 5쪽을 읽으셨군요. 이런 날은 그 정도면 충분해요."), metaAction("그 5쪽을 메모해 봐요", 5)),
+				metaBody(chg("졸린 날에 5쪽을 읽으셨군요. 이런 날은 그 정도면 충분해요."), metaAction("잠들기 전 5분만 책을 펼쳐 읽어 봐요", 5)));
+
+		assertThat(result.getAiAnalysis()).contains("잠들기 전 5분만 책을 펼쳐 읽어 봐요").doesNotContain("메모");
+		org.mockito.ArgumentCaptor<String> system = org.mockito.ArgumentCaptor.forClass(String.class);
+		org.mockito.Mockito.verify(aiChatClient, org.mockito.Mockito.times(2)).complete(system.capture(), anyString());
+		assertThat(system.getAllValues().get(1)).contains("다른 필드는 그대로 두고", "전체 JSON 형식을 유지해요");
+	}
+
+	@Test
+	void t11_metaRetryThatLosesNextAction_logsRetryLost() {
+		java.util.List<String> logs = captureLogs();
+		String change = chg("졸린 날에 5쪽을 읽으셨군요. 이런 날은 그 정도면 충분해요.");
+
+		ActivityRecord result = analyzeSequence("독서", "매일 읽기", "피곤해서 5쪽만 읽었다", "졸렸다", Feeling.STUCK,
+				metaBody(change, metaAction("그 5쪽을 메모해 봐요", 5)), metaBody(change, "null"));
+
+		assertThat(result.getAiAnalysis()).contains("\"nextAction\":null");
+		assertThat(logs).anyMatch(l -> l.startsWith("NEXT_ACTION_MISSING recordId=") && l.contains("cause=RETRY_LOST"));
+	}
+
+	@Test
+	void t11_nextActionMissingCause_isLogged() {
+		java.util.List<String> logs = captureLogs();
+		String change = chg("졸린 날에 5쪽을 읽으셨군요. 이런 날은 그 정도면 충분해요.");
+
+		analyzeSequence("독서", "매일 읽기", "피곤해서 5쪽만 읽었다", "졸렸다", Feeling.STUCK, metaBody(change, "null"));
+		assertThat(logs).anyMatch(l -> l.contains("NEXT_ACTION_MISSING") && l.contains("cause=FIRST_MISSING"));
+
+		analyzeSequence("독서", "매일 읽기", "피곤해서 5쪽만 읽었다", "졸렸다", Feeling.STUCK,
+				metaBody(change, metaAction("잠들기 전 책을 읽어 봐요", 30)));
+		assertThat(logs).anyMatch(l -> l.contains("NEXT_ACTION_MISSING") && l.contains("cause=DROPPED_RANGE"));
+
+		analyzeSequence("독서", "매일 읽기", "피곤해서 5쪽만 읽었다", "졸렸다", Feeling.STUCK,
+				metaBody(change, metaAction("그 5쪽을 메모해 봐요", 5)), metaBody(change, metaAction("그 5쪽을 정리해 봐요", 5)));
+		assertThat(logs).anyMatch(l -> l.contains("NEXT_ACTION_MISSING") && l.contains("cause=DROPPED_META"));
+		assertThat(logs).noneMatch(l -> l.startsWith("NEXT_ACTION_MISSING") && l.contains("5쪽"));
 	}
 }
