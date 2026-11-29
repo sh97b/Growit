@@ -459,10 +459,10 @@ class CompareServiceTest {
 		createRecord(1L, hobbyId, LocalDate.now().minusDays(5), "중간 연습");
 		createRecord(1L, hobbyId, LocalDate.now(), "최신 연습");
 
-		// 첫 응답: 기록에 없는 숫자(30번)가 들어 있어 good이 하나도 안 남는다. 두 번째 응답: 예전 모양.
+		// 첫 응답: 기록에 없는 숫자(77번)가 들어 있어 good이 하나도 안 남는다. 두 번째 응답: 예전 모양.
 		given(aiChatClient.complete(anyString(), anyString()))
 				.willReturn(new AiChatResponse(structuredJson("달라졌어요",
-						insight("많이 했어요", "30번을 했다고 적었어요", past.getId()), "", ""), 10, "model"))
+						insight("많이 했어요", "77번을 했다고 적었어요", past.getId()), "", ""), 10, "model"))
 				.willReturn(new AiChatResponse(LEGACY_JSON, 10, "model"));
 
 		AiCompareResponse response = service(enabledProperties()).compare(1L, new CompareRequest(hobbyId, "2W"));
