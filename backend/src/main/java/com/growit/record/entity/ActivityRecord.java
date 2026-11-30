@@ -61,6 +61,11 @@ public class ActivityRecord {
 	@Column(name = "ai_analysis", columnDefinition = "JSON")
 	private String aiAnalysis;
 
+	/** 사용자가 직접 편집한 태그(JSON 문자열 배열). null이면 편집한 적 없음(AI 태그를 쓴다). 분석을 다시 돌려도 유지된다. */
+	@JdbcTypeCode(SqlTypes.JSON)
+	@Column(name = "user_tags", columnDefinition = "JSON")
+	private String userTags;
+
 	@Enumerated(EnumType.STRING)
 	@Column(name = "ai_status", nullable = false, length = 10)
 	private AiStatus aiStatus = AiStatus.NONE;
@@ -181,6 +186,14 @@ public class ActivityRecord {
 
 	public String getAiAnalysis() {
 		return aiAnalysis;
+	}
+
+	public String getUserTags() {
+		return userTags;
+	}
+
+	public void changeUserTags(String userTagsJson) {
+		this.userTags = userTagsJson;
 	}
 
 	public AiStatus getAiStatus() {

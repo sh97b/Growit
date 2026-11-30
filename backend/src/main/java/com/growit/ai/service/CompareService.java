@@ -288,7 +288,7 @@ public class CompareService {
 		}
 		if (next.isEmpty()) {
 			String actionText = nextActionText(current);
-			String firstTag = extractTags(current.getAiAnalysis()).stream().findFirst().orElse(null);
+			String firstTag = extractTags(current).stream().findFirst().orElse(null);
 			String idea;
 			String source;
 			if (actionText != null) {
@@ -766,10 +766,7 @@ public class CompareService {
 				.findByUserIdAndHobbyIdAndRecordDateBetween(userId, hobbyId, pastDate, today);
 		Map<String, Long> counts = new java.util.LinkedHashMap<>();
 		for (ActivityRecord record : periodRecords) {
-			if (record.getAiStatus() != com.growit.record.entity.AiStatus.DONE) {
-				continue;
-			}
-			for (String tag : extractTags(record.getAiAnalysis())) {
+			for (String tag : extractTags(record)) {
 				counts.merge(tag, 1L, Long::sum);
 			}
 		}
@@ -882,28 +879,11 @@ public class CompareService {
 
 	private CompareRecordCard toCard(ActivityRecord record) {
 		return new CompareRecordCard(record.getId(), record.getRecordDate(), record.getContent(),
-				extractTags(record.getAiAnalysis()), record.getFeeling() == null ? null : record.getFeeling().name());
+				extractTags(record), record.getFeeling() == null ? null : record.getFeeling().name());
 	}
 
-	/** 기록 카드의 태그는 record 도메인의 저장 모양(StoredAnalysis)을 몰라도 되게, tags 칸만 가볍게 읽는다. */
-	private List<String> extractTags(String aiAnalysisJson) {
-		if (aiAnalysisJson == null) {
-			return List.of();
-		}
-		try {
-			JsonNode node = objectMapper.readTree(aiAnalysisJson).path("tags");
-			if (!node.isArray()) {
-				return List.of();
-			}
-			List<String> tags = new ArrayList<>();
-			node.forEach(tagNode -> {
-				if (tagNode.isTextual()) {
-					tags.add(tagNode.asText());
-				}
-			});
-			return tags;
-		} catch (JsonProcessingException e) {
-			return List.of();
-		}
+	/** 유효 태그: 사용자가 직접 편집한 태그가 있으면 그것, 없으면 DONE 분석의 AI 태그. */
+	private List<String> extractTags(ActivityRecord record) {
+		return com.growit.record.service.EffectiveTags.of(record, objectMapper);
 	}
 }

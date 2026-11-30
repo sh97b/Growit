@@ -19,6 +19,8 @@ import com.growit.record.dto.RecordListResponse;
 import com.growit.record.dto.RecordNeighbor;
 import com.growit.record.dto.RecordRelatedRecord;
 import com.growit.record.dto.RecordResponse;
+import com.growit.record.dto.RecordTagsRequest;
+import com.growit.record.dto.RecordTagsResponse;
 import com.growit.record.dto.RecordSummaryResponse;
 import com.growit.record.dto.RecordUpdateRequest;
 import com.growit.record.entity.ActivityRecord;
@@ -62,6 +64,8 @@ public class RecordService {
 	private static final Duration PENDING_TIMEOUT = Duration.ofMinutes(3);
 	private static final int TAG_MAX_LENGTH = 12;
 	private static final int TAGS_MAX_COUNT = 3;
+	private static final int USER_TAGS_MAX_COUNT = 5;
+	private static final java.util.regex.Pattern TAG_ALLOWED = java.util.regex.Pattern.compile("^[가-힣ㄱ-ㅎㅏ-ㅣa-zA-Z0-9_ ]+$");
 
 	private final ActivityRecordRepository activityRecordRepository;
 	private final HobbyRepository hobbyRepository;
@@ -259,6 +263,36 @@ public class RecordService {
 		StoredAnalysis stored = recordAnalysisService.readJson(record.getAiAnalysis());
 		record.markAnalysisDone(recordAnalysisService.toJson(stored.withEditedTags(tags)));
 		return toDetailResponse(record);
+	}
+
+	/** 사용자가 직접 정한 태그를 통째로 저장한다(0~5개). AI 분석 여부와 상관없이 되고, 새 분석이 돌아도 지워지지 않는다. */
+	@Transactional
+	public RecordTagsResponse putTags(Long userId, Long id, RecordTagsRequest request) {
+		ActivityRecord record = findOwned(userId, id);
+		List<String> tags = normalizeUserTags(request.tags());
+		record.changeUserTags(recordAnalysisService.tagsToJson(tags));
+		return new RecordTagsResponse(recordAnalysisService.effectiveTags(record), recordAnalysisService.tagsSource(record));
+	}
+
+	private List<String> normalizeUserTags(List<String> rawTags) {
+		if (rawTags == null) {
+			throw new ApiException(ErrorCode.VALIDATION_ERROR, "태그 목록을 보내 주세요");
+		}
+		java.util.LinkedHashMap<String, String> unique = new java.util.LinkedHashMap<>();
+		for (String raw : rawTags) {
+			String tag = raw == null ? "" : raw.trim().replaceFirst("^#+", "").trim().replaceAll("\s+", " ");
+			if (tag.isEmpty() || tag.length() > TAG_MAX_LENGTH) {
+				throw new ApiException(ErrorCode.VALIDATION_ERROR, "태그는 1~" + TAG_MAX_LENGTH + "자로 적어 주세요");
+			}
+			if (!TAG_ALLOWED.matcher(tag).matches()) {
+				throw new ApiException(ErrorCode.VALIDATION_ERROR, "태그에는 한글·영문·숫자·밑줄만 쓸 수 있어요");
+			}
+			unique.putIfAbsent(tag.toLowerCase(), tag);
+		}
+		if (unique.size() > USER_TAGS_MAX_COUNT) {
+			throw new ApiException(ErrorCode.VALIDATION_ERROR, "태그는 최대 " + USER_TAGS_MAX_COUNT + "개까지 달 수 있어요");
+		}
+		return List.copyOf(unique.values());
 	}
 
 	private List<String> normalizeTags(List<String> rawTags) {
@@ -550,7 +584,8 @@ public class RecordService {
 
 	private RecordResponse toDetailResponse(ActivityRecord record, RecordNeighbor previous, RecordNeighbor next) {
 		RecordAnalysisResponse analysis = record.getAiStatus() == AiStatus.DONE
-				? toAnalysisResponse(record.getUserId(), recordAnalysisService.readJson(record.getAiAnalysis()))
+				? toAnalysisResponse(record.getUserId(), recordAnalysisService.readJson(record.getAiAnalysis()),
+						recordAnalysisService.effectiveTags(record))
 				: null;
 		return new RecordResponse(
 				record.getId(),
@@ -567,11 +602,12 @@ public class RecordService {
 				next,
 				record.getFeelingLabel(),
 				record.getFeelingDirection(),
-				record.getAiStatus() == AiStatus.FAILED ? recordAnalysisService.failReasonOf(record.getAiAnalysis()) : null);
+				record.getAiStatus() == AiStatus.FAILED ? recordAnalysisService.failReasonOf(record.getAiAnalysis()) : null)
+				.withTags(recordAnalysisService.effectiveTags(record), recordAnalysisService.tagsSource(record));
 	}
 
 	/** 근거·이어서 볼 기록 목록이 필요해 N+1 조회가 생기므로, 목록 응답에는 쓰지 않는다. */
-	private RecordAnalysisResponse toAnalysisResponse(Long userId, StoredAnalysis stored) {
+	private RecordAnalysisResponse toAnalysisResponse(Long userId, StoredAnalysis stored, List<String> tags) {
 		List<RecordRelatedRecord> related = stored.relatedRecordIds().stream()
 				.map(id -> activityRecordRepository.findByIdAndUserId(id, userId).orElse(null))
 				.filter(Objects::nonNull)
@@ -593,7 +629,7 @@ public class RecordService {
 						stored.nextAction().state(), stored.nextAction().reason(),
 						evidenceOf(userId, stored.nextAction()));
 
-		return new RecordAnalysisResponse(stored.title(), stored.tags(), related, change,
+		return new RecordAnalysisResponse(stored.title(), tags, related, change,
 				stored.tagsFeedback(), stored.changeFeedback(), nextAction, roadmapSuggestionOf(userId, stored));
 	}
 
@@ -601,7 +637,7 @@ public class RecordService {
 		RecordAnalysisSummary analysis = null;
 		if (record.getAiStatus() == AiStatus.DONE) {
 			StoredAnalysis stored = recordAnalysisService.readJson(record.getAiAnalysis());
-			analysis = new RecordAnalysisSummary(stored.title(), stored.tags());
+			analysis = new RecordAnalysisSummary(stored.title(), recordAnalysisService.effectiveTags(record));
 		}
 		return new RecordSummaryResponse(
 				record.getId(),
@@ -615,6 +651,8 @@ public class RecordService {
 				record.getAiStatus(),
 				analysis,
 				record.getFeelingLabel(),
-				record.getFeelingDirection());
+				record.getFeelingDirection(),
+				recordAnalysisService.effectiveTags(record),
+				recordAnalysisService.tagsSource(record));
 	}
 }

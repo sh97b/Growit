@@ -10,6 +10,8 @@ import com.growit.record.dto.RecordCreateRequest;
 import com.growit.record.dto.RecordListResponse;
 import com.growit.record.dto.RecordNextActionResponse;
 import com.growit.record.dto.RecordResponse;
+import com.growit.record.dto.RecordTagsRequest;
+import com.growit.record.dto.RecordTagsResponse;
 import com.growit.record.dto.RecordUpdateRequest;
 import com.growit.record.service.RecordService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -143,6 +145,12 @@ public class RecordController {
 	}
 
 	/** 분석이 DONE 상태가 아니면 ANALYSIS_NOT_READY(409). */
+	@Operation(summary = "태그를 통째로 저장 (0~5개, 각 1~12자, 유효 태그를 돌려줌). AI 분석 여부와 상관없이 쓸 수 있다")
+	@PutMapping("/{id}/tags")
+	public RecordTagsResponse putTags(@PathVariable Long id, @RequestBody RecordTagsRequest request) {
+		return recordService.putTags(currentUserProvider.getCurrentUserId(), id, request);
+	}
+
 	@Operation(summary = "태그 직접 수정 (1~3개, 각 1~12자, tagsFeedback은 EDITED로 바뀜)")
 	@ApiResponse(responseCode = "409", description = "ANALYSIS_NOT_READY: 분석이 DONE 상태가 아님",
 			content = @Content(schema = @Schema(implementation = ErrorResponse.class)))

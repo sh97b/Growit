@@ -134,30 +134,13 @@ final class ViewCacheKeys {
 		List<CompareRecordCard> cards = new ArrayList<>();
 		for (Long id : evidenceIds) {
 			repository.findByIdAndUserId(id, userId).ifPresent(r -> cards.add(new CompareRecordCard(r.getId(),
-					r.getRecordDate(), r.getContent(), extractTags(objectMapper, r.getAiAnalysis()),
+					r.getRecordDate(), r.getContent(), extractTags(objectMapper, r),
 					r.getFeeling() == null ? null : r.getFeeling().name())));
 		}
 		return cards;
 	}
 
-	private static List<String> extractTags(ObjectMapper objectMapper, String aiAnalysisJson) {
-		if (aiAnalysisJson == null) {
-			return List.of();
-		}
-		try {
-			JsonNode node = objectMapper.readTree(aiAnalysisJson).path("tags");
-			if (!node.isArray()) {
-				return List.of();
-			}
-			List<String> tags = new ArrayList<>();
-			node.forEach(tagNode -> {
-				if (tagNode.isTextual()) {
-					tags.add(tagNode.asText());
-				}
-			});
-			return tags;
-		} catch (JsonProcessingException e) {
-			return List.of();
-		}
+	private static List<String> extractTags(ObjectMapper objectMapper, ActivityRecord record) {
+		return com.growit.record.service.EffectiveTags.of(record, objectMapper);
 	}
 }

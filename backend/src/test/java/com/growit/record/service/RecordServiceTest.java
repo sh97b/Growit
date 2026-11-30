@@ -585,6 +585,105 @@ class RecordServiceTest {
 						e -> assertThat(e.getCode()).isEqualTo(ErrorCode.VALIDATION_ERROR));
 	}
 
+	private RecordResponse createdRecord(Long userId, RecordService service) {
+		Long hobbyId = createHobby(userId, "기타");
+		return service.create(userId, new RecordCreateRequest(hobbyId, LocalDate.now(), "연습했다", null, null, null, null));
+	}
+
+	@Test
+	void putTags_normalizesDedupesAndWorksWithoutAnalysis() {
+		Long userId = createUser();
+		RecordService service = recordServiceWithAiEnabled();
+		RecordResponse created = createdRecord(userId, service);
+
+		var response = service.putTags(userId, created.id(),
+				new com.growit.record.dto.RecordTagsRequest(java.util.List.of("#박자", " 박자 ", "Rhythm", "rhythm", "한  줄")));
+
+		assertThat(response.tags()).containsExactly("박자", "Rhythm", "한 줄");
+		assertThat(response.tagsSource()).isEqualTo("USER");
+		RecordResponse detail = service.get(userId, created.id());
+		assertThat(detail.tags()).containsExactly("박자", "Rhythm", "한 줄");
+		assertThat(detail.tagsSource()).isEqualTo("USER");
+	}
+
+	@Test
+	void putTags_replacesAiTags_andEmptyKeepsUserSource() {
+		Long userId = createUser();
+		RecordService service = recordServiceWithAiEnabled();
+		RecordResponse created = createdRecord(userId, service);
+		activityRecordRepository.findById(created.id()).orElseThrow()
+				.markAnalysisDone("{\"title\":\"제목\",\"tags\":[\"AI태그\"],\"relatedRecordIds\":[],\"change\":null}");
+		assertThat(service.get(userId, created.id()).tags()).containsExactly("AI태그");
+		assertThat(service.get(userId, created.id()).tagsSource()).isEqualTo("AI");
+
+		service.putTags(userId, created.id(), new com.growit.record.dto.RecordTagsRequest(java.util.List.of("직접")));
+		assertThat(service.get(userId, created.id()).tags()).containsExactly("직접");
+		assertThat(service.get(userId, created.id()).analysis().tags()).containsExactly("직접");
+
+		var cleared = service.putTags(userId, created.id(), new com.growit.record.dto.RecordTagsRequest(java.util.List.of()));
+		assertThat(cleared.tags()).isEmpty();
+		assertThat(cleared.tagsSource()).isEqualTo("USER");
+	}
+
+	@Test
+	void putTags_userTagsSurviveNewAnalysis() {
+		Long userId = createUser();
+		RecordService service = recordServiceWithAiEnabled();
+		RecordResponse created = createdRecord(userId, service);
+		service.putTags(userId, created.id(), new com.growit.record.dto.RecordTagsRequest(java.util.List.of("직접")));
+
+		var record = activityRecordRepository.findById(created.id()).orElseThrow();
+		record.markAnalysisPending(java.time.LocalDateTime.now());
+		record.markAnalysisDone("{\"title\":\"새\",\"tags\":[\"새AI\"],\"relatedRecordIds\":[],\"change\":null}");
+
+		assertThat(service.get(userId, created.id()).tags()).containsExactly("직접");
+	}
+
+	@Test
+	void putTags_invalidInputs_throwValidationError() {
+		Long userId = createUser();
+		RecordService service = recordServiceWithAiEnabled();
+		RecordResponse created = createdRecord(userId, service);
+		java.util.List<java.util.List<String>> bad = java.util.List.of(
+				java.util.List.of("가".repeat(13)),
+				java.util.List.of("1", "2", "3", "4", "5", "6"),
+				java.util.List.of("  "),
+				java.util.List.of("#"),
+				java.util.List.of("박자!"));
+		for (java.util.List<String> tags : bad) {
+			assertThatThrownBy(() -> service.putTags(userId, created.id(), new com.growit.record.dto.RecordTagsRequest(tags)))
+					.as(tags.toString())
+					.isInstanceOfSatisfying(ApiException.class,
+							e -> assertThat(e.getCode()).isEqualTo(ErrorCode.VALIDATION_ERROR));
+		}
+		assertThat(service.putTags(userId, created.id(), new com.growit.record.dto.RecordTagsRequest(
+				java.util.List.of("가".repeat(12), "a", "b", "c", "d"))).tags()).hasSize(5);
+	}
+
+	@Test
+	void putTags_otherUsersRecord_isNotFound() {
+		Long owner = createUser();
+		RecordService service = recordServiceWithAiEnabled();
+		RecordResponse created = createdRecord(owner, service);
+
+		assertThatThrownBy(() -> service.putTags(owner + 999, created.id(),
+				new com.growit.record.dto.RecordTagsRequest(java.util.List.of("남의"))))
+				.isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.getCode()).isEqualTo(ErrorCode.NOT_FOUND));
+	}
+
+	@Test
+	void list_includesEffectiveTagsAndSource() {
+		Long userId = createUser();
+		RecordService service = recordServiceWithAiEnabled();
+		RecordResponse created = createdRecord(userId, service);
+		service.putTags(userId, created.id(), new com.growit.record.dto.RecordTagsRequest(java.util.List.of("직접")));
+
+		RecordSummaryResponse item = service.list(userId, null, null, null, null, null, null).items().get(0);
+
+		assertThat(item.tags()).containsExactly("직접");
+		assertThat(item.tagsSource()).isEqualTo("USER");
+	}
+
 	@Test
 	void get_stalePending_correctsToFailedAndPersists() {
 		Long userId = createUser();

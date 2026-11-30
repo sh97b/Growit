@@ -156,10 +156,7 @@ public class StatsService {
 	private List<WeekTagCount> computeTopTags(List<ActivityRecord> weekRecords, int limit) {
 		Map<String, Long> counts = new java.util.LinkedHashMap<>();
 		for (ActivityRecord record : weekRecords) {
-			if (record.getAiStatus() != AiStatus.DONE) {
-				continue;
-			}
-			for (String tag : extractTags(record.getAiAnalysis())) {
+			for (String tag : extractTags(record)) {
 				counts.merge(tag, 1L, Long::sum);
 			}
 		}
@@ -170,26 +167,9 @@ public class StatsService {
 				.toList();
 	}
 
-	/** 기록의 태그는 record 도메인의 저장 모양(StoredAnalysis)을 몰라도 되게, tags 칸만 가볍게 읽는다. */
-	private List<String> extractTags(String aiAnalysisJson) {
-		if (aiAnalysisJson == null) {
-			return List.of();
-		}
-		try {
-			JsonNode node = objectMapper.readTree(aiAnalysisJson).path("tags");
-			if (!node.isArray()) {
-				return List.of();
-			}
-			List<String> tags = new ArrayList<>();
-			node.forEach(tagNode -> {
-				if (tagNode.isTextual()) {
-					tags.add(tagNode.asText());
-				}
-			});
-			return tags;
-		} catch (JsonProcessingException e) {
-			return List.of();
-		}
+	/** 유효 태그: 사용자가 직접 편집한 태그가 있으면 그것, 없으면 DONE 분석의 AI 태그. */
+	private List<String> extractTags(ActivityRecord record) {
+		return com.growit.record.service.EffectiveTags.of(record, objectMapper);
 	}
 
 	/** 요청한 주가 미래로 넘어가면(오늘이 속한 주의 시작보다 늦으면) nextWeekStart는 null이다. */

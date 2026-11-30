@@ -254,6 +254,27 @@ class StatsServiceTest {
 	}
 
 	@Test
+	void weeks_userTagsReplaceAiTags_andCountEvenWithoutAnalysis() {
+		StatsService service = statsService();
+		Long hobbyId = createHobby(1L, "기타");
+		LocalDate monday = LocalDate.of(2026, 11, 2);
+
+		ActivityRecord edited = activityRecordRepository
+				.save(new ActivityRecord(1L, hobbyId, monday, "연습했다", 10, null, Feeling.PROUD, false));
+		edited.markAnalysisDone("{\"title\":\"t\",\"tags\":[\"박자\"]}");
+		edited.changeUserTags("[\"리듬\",\"호흡\"]");
+		ActivityRecord noAnalysis = activityRecordRepository
+				.save(new ActivityRecord(1L, hobbyId, monday.plusDays(1), "연습했다", 10, null, Feeling.PROUD, false));
+		noAnalysis.changeUserTags("[\"리듬\"]");
+		activityRecordRepository.flush();
+
+		List<com.growit.stats.dto.WeekSummaryResponse> weeks = service.weeks(1L, monday, monday, null);
+
+		assertThat(weeks.get(0).tags()).extracting(com.growit.stats.dto.WeekTagCount::tag).containsExactly("리듬", "호흡");
+		assertThat(weeks.get(0).tags().get(0).count()).isEqualTo(2);
+	}
+
+	@Test
 	void weeks_countsTagsFromDoneRecordsOnly_top5() {
 		StatsService service = statsService();
 		Long hobbyId = createHobby(1L, "기타");

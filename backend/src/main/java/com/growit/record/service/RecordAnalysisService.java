@@ -1058,6 +1058,23 @@ public class RecordAnalysisService {
 		}
 	}
 
+	/** 유효 태그(직접 편집 > AI). 집계·응답이 같은 규칙을 쓰도록 EffectiveTags에 위임한다. */
+	public List<String> effectiveTags(ActivityRecord record) {
+		return EffectiveTags.of(record, objectMapper);
+	}
+
+	public String tagsSource(ActivityRecord record) {
+		return EffectiveTags.sourceOf(record, objectMapper);
+	}
+
+	public String tagsToJson(List<String> tags) {
+		try {
+			return objectMapper.writeValueAsString(tags);
+		} catch (JsonProcessingException e) {
+			throw new IllegalStateException("태그를 JSON으로 바꾸지 못함", e);
+		}
+	}
+
 	StoredAnalysis readJson(String json) {
 		try {
 			return objectMapper.readValue(json, StoredAnalysis.class);
