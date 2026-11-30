@@ -723,21 +723,29 @@ export function ChangesPage() {
       <section aria-label="비교 숫자" className="ch-num flex min-w-0 flex-col gap-3 rounded-2xl bg-surface p-4">
         {row('기록한 날', <span className="t-key whitespace-nowrap text-ink">{m.recordedDays.past}일 → {m.recordedDays.current}일</span>)}
         {row('쌓인 시간', <span className="t-key whitespace-nowrap text-ink">{minutesText}</span>)}
-        {row(
-          '자주 나온 주제',
-          m.topTags && m.topTags.length > 0 ? (
-            <div className="flex flex-nowrap gap-1.5 overflow-hidden">
-              {m.topTags.slice(0, 2).map((topic) => (
-                <Tag key={topic.tag} variant="topic">
-                  <span className="whitespace-nowrap">
-                    {topic.tag} · {topic.count}
-                  </span>
-                </Tag>
-              ))}
-            </div>
-          ) : (
-            <span className="t-body text-ink-2">없어요</span>
-          ),
+      </section>
+    )
+  })()
+
+  // 자주 나온 주제는 숫자 카드와 따로 둔다. 칩은 "코드 전환 4"처럼 개수를 붙이고, 길면 칩 단위로 줄바꿈한다.
+  const topicsCard = (() => {
+    if (basisQuery.isLoading || !basis?.numbers) return null
+    const topTags = basis.numbers.topTags ?? []
+    return (
+      <section aria-label="자주 나온 주제" className="ch-num flex min-w-0 flex-col gap-1.5 rounded-2xl bg-surface p-4">
+        <span className="t-sub text-ink-2">자주 나온 주제</span>
+        {topTags.length > 0 ? (
+          <div className="flex flex-wrap gap-1.5">
+            {topTags.slice(0, 3).map((topic) => (
+              <Tag key={topic.tag} variant="topic">
+                <span className="whitespace-nowrap">
+                  {topic.tag} {topic.count}
+                </span>
+              </Tag>
+            ))}
+          </div>
+        ) : (
+          <span className="t-body text-ink-2">없어요</span>
         )}
       </section>
     )
@@ -852,7 +860,7 @@ export function ChangesPage() {
   })()
 
   const weekPanelBody = selectedWeek ? (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-2">
       <p className="t-body text-ink">{weekSummaryLine}</p>
       {selectedWeek.tags.length > 0 ? (
         <div className="flex flex-wrap gap-1.5">
@@ -883,11 +891,11 @@ export function ChangesPage() {
         {flowBody(true)}
       </FloatingPanel>
     ) : panel === 'week' ? (
-      <FloatingPanel title="주 요약" storageKey="growit.changes.weekPanel" scroll onClose={() => setPanel(null)}>
+      <FloatingPanel title="주 요약" storageKey="growit.changes.weekPanel" scroll autoHeight width={360} onClose={() => setPanel(null)}>
         {weekPanelBody}
       </FloatingPanel>
     ) : panel === 'metrics' ? (
-      <FloatingPanel title="지표 해석" storageKey="growit.changes.metricsPanel" scroll onClose={() => setPanel(null)}>
+      <FloatingPanel title="지표 해석" storageKey="growit.changes.metricsPanel" scroll autoHeight onClose={() => setPanel(null)}>
         {metricsPanelBody}
       </FloatingPanel>
     ) : null
@@ -970,6 +978,7 @@ export function ChangesPage() {
           <div className="flex min-h-0 min-w-0 flex-col gap-4 overflow-hidden">
             {pairColumn}
             {numbersCard}
+            {topicsCard}
           </div>
           <div className="flex min-h-0 min-w-0 flex-col">{interpretationWeb}</div>
         </div>

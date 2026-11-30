@@ -39,6 +39,8 @@ export function FloatingPanel({
   onClose,
   mobile = false,
   scroll = false,
+  autoHeight = false,
+  width: panelWidth = WIDTH,
   children,
 }: {
   title: string
@@ -47,6 +49,10 @@ export function FloatingPanel({
   mobile?: boolean
   /** 내용이 길면 패널 안에서 스크롤한다(웹). 모바일 시트는 항상 스크롤한다. */
   scroll?: boolean
+  /** true면 높이를 내용에 맞추고(화면 안에서만 최대 높이 제한), 빈 공간을 남기지 않는다. 기본은 고정 높이. */
+  autoHeight?: boolean
+  /** 웹 패널 폭(px). 기본 440. */
+  width?: number
   children: ReactNode
 }) {
   const [position, setPosition] = useState<Position | null>(() => (mobile ? null : readPosition(storageKey)))
@@ -54,16 +60,16 @@ export function FloatingPanel({
   const panelRef = useRef<HTMLDivElement>(null)
 
   const clamp = useCallback((value: Position): Position => {
-    const width = Math.min(WIDTH, window.innerWidth - MARGIN * 2)
-    const height = Math.min(HEIGHT, window.innerHeight - MARGIN * 2)
+    const width = Math.min(panelWidth, window.innerWidth - MARGIN * 2)
+    const height = Math.min(autoHeight ? 160 : HEIGHT, window.innerHeight - MARGIN * 2)
     return {
       x: Math.min(Math.max(MARGIN, value.x), Math.max(MARGIN, window.innerWidth - width - MARGIN)),
       y: Math.min(Math.max(MARGIN, value.y), Math.max(MARGIN, window.innerHeight - height - MARGIN)),
     }
-  }, [])
+  }, [panelWidth, autoHeight])
 
   // 처음 열 때 위치가 없으면 오른쪽 위(헤더 아래)에 둔다. 창 크기가 바뀌면 화면 안으로 다시 맞춘다.
-  const effective = mobile ? null : clamp(position ?? { x: window.innerWidth - WIDTH - 32, y: 132 })
+  const effective = mobile ? null : clamp(position ?? { x: window.innerWidth - panelWidth - 32, y: 132 })
   const [, forceRender] = useState(0)
   useEffect(() => {
     if (mobile) return
@@ -151,7 +157,9 @@ export function FloatingPanel({
       style={
         mobile || !effective
           ? undefined
-          : { left: effective.x, top: effective.y, width: Math.min(WIDTH, window.innerWidth - MARGIN * 2), height: Math.min(HEIGHT, window.innerHeight - MARGIN * 2) }
+          : autoHeight
+            ? { left: effective.x, top: effective.y, width: Math.min(panelWidth, window.innerWidth - MARGIN * 2), maxHeight: window.innerHeight - effective.y - MARGIN }
+            : { left: effective.x, top: effective.y, width: Math.min(panelWidth, window.innerWidth - MARGIN * 2), height: Math.min(HEIGHT, window.innerHeight - MARGIN * 2) }
       }
       className={[
         'fixed z-40 flex flex-col overflow-hidden border border-line-2 bg-paper shadow-xl',
@@ -159,7 +167,7 @@ export function FloatingPanel({
       ].join(' ')}
     >
       {header}
-      <div className={['flex min-h-0 flex-1 flex-col gap-2 p-4', mobile || scroll ? 'overflow-y-auto' : 'overflow-hidden'].join(' ')}>{children}</div>
+      <div className={['flex min-h-0 flex-col gap-2 p-4', autoHeight && !mobile ? '' : 'flex-1', mobile || scroll ? 'overflow-y-auto' : 'overflow-hidden'].join(' ')}>{children}</div>
     </div>
   )
 
