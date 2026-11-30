@@ -147,7 +147,6 @@ function ViewFeedbackSection({
   return (
     <FeedbackRow
       question={question}
-      variant="text"
       status={status}
       pending={feedbackMutation.isPending || editMutation.isPending}
       onPositive={() => submitFeedback('CONFIRMED')}

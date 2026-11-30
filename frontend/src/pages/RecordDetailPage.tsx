@@ -344,7 +344,6 @@ function AnalysisSection({ record, aiEnabled }: { record: RecordDetail; aiEnable
 
       <FeedbackRow
         question="태그가 맞나요?"
-        variant="text"
         status={
           analysis.tagsFeedback === 'CONFIRMED'
             ? 'positive'

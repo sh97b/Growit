@@ -378,7 +378,6 @@ export function ChangesPage() {
           </div>
           <div className="flex-none">
             <FeedbackRow
-              variant="text"
               question="이 해석이 맞나요?"
               status={result.feedback === 'HELPFUL' ? 'positive' : result.feedback === 'NOT_HELPFUL' ? 'negative' : null}
               pending={feedbackMutation.isPending}
@@ -754,8 +753,6 @@ export function ChangesPage() {
         <div className="flex min-w-0 items-center gap-2">
           {showResult && result && !result.locked ? (
             <FeedbackRow
-              compact
-              variant="text"
               question="이 해석이 맞나요?"
               status={result.feedback === 'HELPFUL' ? 'positive' : result.feedback === 'NOT_HELPFUL' ? 'negative' : null}
               pending={feedbackMutation.isPending}

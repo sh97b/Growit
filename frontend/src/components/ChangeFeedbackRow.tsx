@@ -24,9 +24,12 @@ export function ChangeFeedbackRow({ record, analysis }: { record: RecordDetail; 
     )
   }
 
+  // 응원 한마디만 있는 카드에는 피드백을 묻지 않는다.
+  if (!analysis.change?.text) return null
+
   return (
     <FeedbackRow
-      question="이 달라진 점이 맞나요?"
+      question="이 달라진 점이 도움이 됐나요?"
       status={analysis.changeFeedback === 'HELPFUL' ? 'positive' : analysis.changeFeedback === 'NOT_HELPFUL' ? 'negative' : null}
       pending={feedback.isPending}
       onPositive={() => submit('HELPFUL')}

@@ -17,12 +17,6 @@ type Props = {
   pending?: boolean
   onPositive: () => void
   onNegative: () => void
-  /** 글자 버튼(아이콘+"맞아요"/"달라요")이 기본이다. thumbs(아이콘만)는 뜻을 알 수 없어 쓰지 않는다. */
-  variant?: 'thumbs' | 'text'
-  /** 해석 카드 머리줄처럼 좁은 자리용: 윗줄 없이 작은 글자·낮은 버튼. */
-  compact?: boolean
-  positiveLabel?: string
-  negativeLabel?: string
   thanksMessage?: string
   savedMessage?: string
   /**
@@ -56,10 +50,6 @@ export function FeedbackRow({
   pending = false,
   onPositive,
   onNegative,
-  variant = 'text',
-  compact = false,
-  positiveLabel,
-  negativeLabel,
   thanksMessage = '피드백 고마워요',
   savedMessage = '고쳤어요',
   editArea,
@@ -103,14 +93,14 @@ export function FeedbackRow({
   }
 
   function handlePositive() {
-    if (pending) return
+    if (pending || status === 'positive') return
     if (editArea) setEditingOverride(false)
     showMessage(thanksMessage)
     onPositive()
   }
 
   function handleNegative() {
-    if (pending) return
+    if (pending || (!editArea && status === 'negative')) return
     if (editArea) {
       openEdit()
       onNegative()
@@ -129,99 +119,49 @@ export function FeedbackRow({
     setEditingOverride(false)
   }
 
-  const answeredFinal = editArea ? status === 'positive' || status === 'edited' : status === 'positive' || status === 'negative'
-  const collapsed = answeredFinal && !editing && !transientMessage
+  const positiveOn = status === 'positive'
+  const negativeOn = status === 'negative' || status === 'edited'
+  const iconButton = (on: boolean, label: string, onClick: () => void, Icon: typeof ThumbsUpIcon) => (
+    <button
+      type="button"
+      aria-label={label}
+      aria-pressed={on}
+      onClick={onClick}
+      className={[
+        'inline-flex h-10 w-10 items-center justify-center rounded-full bg-transparent hover:bg-[color-mix(in_srgb,var(--color-ink)_6%,transparent)]',
+        on ? 'text-base-ink' : 'text-ink-3 hover:text-ink-2',
+      ].join(' ')}
+    >
+      <Icon width={18} height={18} aria-hidden="true" fill={on ? 'currentColor' : 'none'} />
+    </button>
+  )
 
   return (
-    <div className="flex flex-col gap-3">
-      <div className={['grid-collapse', collapsed ? 'is-collapsed' : ''].join(' ')}>
-        <div>
-          <div className={['flex flex-col gap-3', compact ? '' : 'border-t border-[color-mix(in_srgb,var(--color-base)_28%,white)] pt-2'].join(' ')}>
-            {transientMessage ? (
-              <span className={[compact ? 't-cap' : 't-sub', 'text-ink-2'].join(' ')}>{transientMessage}</span>
-            ) : (
-              <div className="flex items-center justify-between gap-3">
-                <span className={[compact ? 't-cap' : 't-sub', 'text-ink'].join(' ')}>{question}</span>
-                <div className="flex items-center gap-2">
-                  {variant === 'thumbs' ? (
-                    <>
-                      <button
-                        type="button"
-                        aria-label={positiveLabel ?? '도움이 됐어요'}
-                        aria-pressed={status === 'positive'}
-                        onClick={handlePositive}
-                        className={[
-                          'inline-flex h-11 w-11 items-center justify-center rounded-lg border text-ink hover:bg-[color-mix(in_srgb,var(--color-ink)_6%,white)]',
-                          status === 'positive'
-                            ? 'border-base bg-[color-mix(in_srgb,var(--color-base)_12%,white)]'
-                            : 'border-line-2 bg-white',
-                        ].join(' ')}
-                      >
-                        <ThumbsUpIcon width={20} height={20} />
-                      </button>
-                      <button
-                        type="button"
-                        aria-label={negativeLabel ?? '아쉬워요'}
-                        aria-pressed={status === 'negative' || status === 'edited'}
-                        onClick={handleNegative}
-                        className={[
-                          'inline-flex h-11 w-11 items-center justify-center rounded-lg border text-ink hover:bg-[color-mix(in_srgb,var(--color-ink)_6%,white)]',
-                          status === 'negative' || status === 'edited'
-                            ? 'border-base bg-[color-mix(in_srgb,var(--color-base)_12%,white)]'
-                            : 'border-line-2 bg-white',
-                        ].join(' ')}
-                      >
-                        <ThumbsDownIcon width={20} height={20} />
-                      </button>
-                    </>
-                  ) : (
-                    <>
-                      <button
-                        type="button"
-                        aria-pressed={status === 'positive'}
-                        onClick={handlePositive}
-                        className={[
-                          compact ? 'inline-flex min-h-8 flex-none items-center justify-center gap-1 whitespace-nowrap rounded-lg border px-3 t-cap font-medium text-ink hover:bg-[color-mix(in_srgb,var(--color-ink)_6%,white)]' : 'inline-flex min-h-11 flex-none items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border px-4 lg:min-h-10 t-sub font-medium text-ink hover:bg-[color-mix(in_srgb,var(--color-ink)_6%,white)]',
-                          status === 'positive'
-                            ? 'border-base bg-[color-mix(in_srgb,var(--color-base)_12%,white)]'
-                            : 'border-line-2 bg-white',
-                        ].join(' ')}
-                      >
-                        <ThumbsUpIcon width={compact ? 14 : 16} height={compact ? 14 : 16} aria-hidden="true" />
-                        {positiveLabel ?? '맞아요'}
-                      </button>
-                      <button
-                        type="button"
-                        aria-pressed={status === 'negative' || status === 'edited'}
-                        onClick={handleNegative}
-                        className={[
-                          compact ? 'inline-flex min-h-8 flex-none items-center justify-center gap-1 whitespace-nowrap rounded-lg border px-3 t-cap font-medium text-ink hover:bg-[color-mix(in_srgb,var(--color-ink)_6%,white)]' : 'inline-flex min-h-11 flex-none items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border px-4 lg:min-h-10 t-sub font-medium text-ink hover:bg-[color-mix(in_srgb,var(--color-ink)_6%,white)]',
-                          status === 'negative' || status === 'edited'
-                            ? 'border-base bg-[color-mix(in_srgb,var(--color-base)_12%,white)]'
-                            : 'border-line-2 bg-white',
-                        ].join(' ')}
-                      >
-                        <ThumbsDownIcon width={compact ? 14 : 16} height={compact ? 14 : 16} aria-hidden="true" />
-                        {negativeLabel ?? '달라요'}
-                      </button>
-                    </>
-                  )}
-                  {editArea && editTriggerLabel && !editing && (editTriggerAlwaysVisible || status !== 'edited') ? (
-                    <button
-                      type="button"
-                      onClick={openEdit}
-                      className="inline-flex min-h-11 items-center t-sub font-medium text-base-ink no-underline rounded-full px-2 -mx-2 hover:bg-[color-mix(in_srgb,var(--color-base)_10%,transparent)] focus-visible:bg-[color-mix(in_srgb,var(--color-base)_10%,transparent)]"
-                    >
-                      {editTriggerLabel}
-                    </button>
-                  ) : null}
-                </div>
-              </div>
-            )}
-
-            {editArea && editing && !transientMessage ? editArea({ markSaved, cancel: cancelEdit }) : null}
+    <div className="flex flex-col gap-2">
+      <div className="flex flex-col gap-2">
+        <div className="flex flex-wrap items-center justify-end gap-1">
+          {transientMessage ? <span className="t-cap mr-1 text-ink-2">{transientMessage}</span> : null}
+          {editArea && editTriggerLabel && !editing && (editTriggerAlwaysVisible || status !== 'edited') ? (
+            <button
+              type="button"
+              onClick={openEdit}
+              className="inline-flex min-h-10 items-center t-sub font-medium text-base-ink no-underline rounded-full px-2 hover:bg-[color-mix(in_srgb,var(--color-base)_10%,transparent)] focus-visible:bg-[color-mix(in_srgb,var(--color-base)_10%,transparent)]"
+            >
+              {editTriggerLabel}
+            </button>
+          ) : null}
+          <div className="group relative flex items-center" role="group" aria-label={question}>
+            <span
+              role="tooltip"
+              className="t-cap pointer-events-none absolute bottom-full right-0 z-10 mb-1 hidden whitespace-nowrap rounded-md bg-ink px-2 py-1 text-white lg:group-focus-within:block lg:group-hover:block"
+            >
+              {question}
+            </span>
+            {iconButton(positiveOn, '도움이 됐어요', handlePositive, ThumbsUpIcon)}
+            {iconButton(negativeOn, '도움이 안 됐어요', handleNegative, ThumbsDownIcon)}
           </div>
         </div>
+        {editArea && editing ? editArea({ markSaved, cancel: cancelEdit }) : null}
       </div>
 
       {editArea && status === 'edited' && !editing ? (
