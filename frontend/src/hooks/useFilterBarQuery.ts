@@ -69,11 +69,19 @@ export function useFilterBarQuery() {
     })
   }
 
+  // 지난 기록 탭의 "제안 상태" 필터(OPEN·TRIED·HOLD). 다른 탭은 이 값을 쓰지 않는다.
+  const rawNext = searchParams.get('next')
+  const nextState: 'OPEN' | 'TRIED' | 'HOLD' | null = rawNext === 'OPEN' || rawNext === 'TRIED' || rawNext === 'HOLD' ? rawNext : null
+
+  function setNextState(value: 'OPEN' | 'TRIED' | 'HOLD' | null) {
+    patch({ next: value })
+  }
+
   const hasActiveFilter = q !== '' || hobbyId != null || range.range !== 'ALL'
 
   function reset() {
-    patch({ q: null, hobby: null, range: null, from: null, to: null })
+    patch({ q: null, hobby: null, range: null, from: null, to: null, next: null })
   }
 
-  return { q, hobbyId, range, setQ, setHobbyId, setRange, hasActiveFilter, reset }
+  return { q, hobbyId, range, setQ, setHobbyId, setRange, hasActiveFilter, reset, nextState, setNextState }
 }

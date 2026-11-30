@@ -684,6 +684,60 @@ class RecordServiceTest {
 		assertThat(item.tagsSource()).isEqualTo("USER");
 	}
 
+	private Long recordWithNextAction(RecordService service, Long userId, Long hobbyId, LocalDate date, String state) {
+		RecordResponse created = service.create(userId, new RecordCreateRequest(hobbyId, date, "연습했다", null, null, null, null));
+		String stateJson = state == null ? "null" : "\"" + state + "\"";
+		activityRecordRepository.findById(created.id()).orElseThrow().markAnalysisDone(
+				"{\"title\":\"제목\",\"tags\":[],\"relatedRecordIds\":[],\"change\":null,\"nextAction\":{\"text\":\"천천히 쳐 봐요\","
+						+ "\"minutes\":7,\"state\":" + stateJson + ",\"reason\":null,\"evidenceRecordId\":" + created.id() + "}}");
+		return created.id();
+	}
+
+	@Test
+	void list_summaryCarriesNextActionTextAndState_andFilterSelectsByState() {
+		Long userId = createUser();
+		RecordService service = recordServiceWithAiEnabled();
+		Long hobbyId = createHobby(userId, "기타");
+		Long open = recordWithNextAction(service, userId, hobbyId, LocalDate.now().minusDays(3), null);
+		Long tried = recordWithNextAction(service, userId, hobbyId, LocalDate.now().minusDays(2), "TRIED");
+		Long hold = recordWithNextAction(service, userId, hobbyId, LocalDate.now().minusDays(1), "HOLD");
+		service.create(userId, new RecordCreateRequest(hobbyId, LocalDate.now(), "제안 없는 기록", null, null, null, null));
+
+		RecordListResponse all = service.list(userId, null, null, null, null, null, null);
+		assertThat(all.items()).hasSize(4);
+		RecordSummaryResponse openItem = all.items().stream().filter(i -> i.id().equals(open)).findFirst().orElseThrow();
+		assertThat(openItem.analysis().nextAction().text()).isEqualTo("천천히 쳐 봐요");
+		assertThat(openItem.analysis().nextAction().state()).isNull();
+
+		assertThat(service.list(userId, null, null, null, null, null, null, "OPEN").items()).extracting(RecordSummaryResponse::id)
+				.containsExactly(open);
+		assertThat(service.list(userId, null, null, null, null, null, null, "TRIED").items()).extracting(RecordSummaryResponse::id)
+				.containsExactly(tried);
+		RecordListResponse holdOnly = service.list(userId, null, null, null, null, null, null, "HOLD");
+		assertThat(holdOnly.items()).extracting(RecordSummaryResponse::id).containsExactly(hold);
+		assertThat(holdOnly.totalCount()).isEqualTo(1);
+	}
+
+	@Test
+	void list_nextActionFilter_paginatesAndIsolatesUsersAndRejectsUnknown() {
+		Long userId = createUser();
+		Long other = createUser();
+		RecordService service = recordServiceWithAiEnabled();
+		Long hobbyId = createHobby(userId, "기타");
+		Long otherHobby = createHobby(other, "독서");
+		for (int i = 1; i <= 3; i++) {
+			recordWithNextAction(service, userId, hobbyId, LocalDate.now().minusDays(i), null);
+		}
+		recordWithNextAction(service, other, otherHobby, LocalDate.now(), null);
+
+		RecordListResponse second = service.list(userId, null, null, null, null, 1, 2, "OPEN");
+
+		assertThat(second.totalCount()).isEqualTo(3);
+		assertThat(second.items()).hasSize(1);
+		assertThatThrownBy(() -> service.list(userId, null, null, null, null, null, null, "NOPE"))
+				.isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.getCode()).isEqualTo(ErrorCode.VALIDATION_ERROR));
+	}
+
 	@Test
 	void get_stalePending_correctsToFailedAndPersists() {
 		Long userId = createUser();

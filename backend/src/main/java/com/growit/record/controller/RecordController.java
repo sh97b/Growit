@@ -58,8 +58,9 @@ public class RecordController {
 			@RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
 			@RequestParam(required = false) String q,
 			@RequestParam(required = false) Integer page,
-			@RequestParam(required = false) Integer size) {
-		return recordService.list(currentUserProvider.getCurrentUserId(), hobbyId, from, to, q, page, size);
+			@RequestParam(required = false) Integer size,
+			@RequestParam(required = false) String nextAction) {
+		return recordService.list(currentUserProvider.getCurrentUserId(), hobbyId, from, to, q, page, size, nextAction);
 	}
 
 	@Operation(summary = "기록 상세 조회 (같은 분야의 이전·다음 기록 포함)")

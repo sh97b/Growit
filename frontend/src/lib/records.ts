@@ -50,7 +50,12 @@ export type NextAction = {
 
 export type LatestNextAction = NextAction & { recordId: number; recordDate: string }
 
-export type RecordAnalysisSummary = { title: string | null; tags: string[] }
+/** 목록 행의 "다음에 해 볼 일" 칩용(문장과 상태). 제안이 없거나 예전 응답이면 없다. */
+export type RecordAnalysisSummary = {
+  title: string | null
+  tags: string[]
+  nextAction?: { text: string; state: NextActionState } | null
+}
 
 export type RecordNeighbor = { id: number; recordDate: string }
 
@@ -98,7 +103,16 @@ export type RecordSummary = {
 export type RecordListResult = { items: RecordSummary[]; totalCount: number }
 
 export function fetchRecords(
-  params: { hobbyId?: number; from?: string; to?: string; q?: string; page?: number; size?: number } = {},
+  params: {
+    hobbyId?: number
+    from?: string
+    to?: string
+    q?: string
+    page?: number
+    size?: number
+    /** 제안 상태 필터: OPEN(해 볼 일 남음)·TRIED·HOLD. */
+    nextAction?: 'OPEN' | 'TRIED' | 'HOLD'
+  } = {},
 ) {
   const query = new URLSearchParams()
   if (params.hobbyId != null) query.set('hobbyId', String(params.hobbyId))
@@ -107,6 +121,7 @@ export function fetchRecords(
   if (params.q) query.set('q', params.q)
   if (params.page != null) query.set('page', String(params.page))
   if (params.size != null) query.set('size', String(params.size))
+  if (params.nextAction) query.set('nextAction', params.nextAction)
   const qs = query.toString()
   return apiRequest<RecordListResult>(`/api/records${qs ? `?${qs}` : ''}`)
 }

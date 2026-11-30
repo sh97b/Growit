@@ -12,6 +12,10 @@ type DropdownProps<T extends string> = {
   extra?: { show: boolean; content: (close: () => void) => React.ReactNode }
   /** 알약 모양(작고 둥근 버튼, 예: 홈 한 줄 기록의 분야 선택 "러닝 ▾"). 기본은 ReviewToolbar류의 각진 버튼. */
   pill?: boolean
+  /** 트리거에 현재 선택 대신 보일 고정 글자(예: "필터"). */
+  triggerLabel?: string
+  /** 팝오버 목록 위에 붙는 작은 제목(예: 필터 묶음의 조건 이름). */
+  heading?: string
 }
 
 /**
@@ -19,7 +23,7 @@ type DropdownProps<T extends string> = {
  * 새 라이브러리 없이 button + role="listbox" 패턴으로 직접 구현한다. 팝오버는 항상 absolute로
  * 떠서(aria-expanded만 바뀜) 아래 요소를 밀지 않는다.
  */
-export function Dropdown<T extends string>({ value, options, onChange, extra, pill, ...aria }: DropdownProps<T>) {
+export function Dropdown<T extends string>({ value, options, onChange, extra, pill, triggerLabel, heading, ...aria }: DropdownProps<T>) {
   const [open, setOpen] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
   const popoverRef = useRef<HTMLDivElement>(null)
@@ -86,7 +90,7 @@ export function Dropdown<T extends string>({ value, options, onChange, extra, pi
             : 'flex h-10 w-full min-h-11 items-center justify-between gap-1.5 whitespace-nowrap rounded-lg border border-line-2 bg-white px-3 t-sub font-medium text-ink lg:w-auto lg:min-h-10 lg:justify-start'
         }
       >
-        {current?.label ?? '선택'}
+        {triggerLabel ?? current?.label ?? '선택'}
         <ChevronDownIcon width={14} height={14} className="flex-none text-ink-2" />
       </button>
 
@@ -98,6 +102,7 @@ export function Dropdown<T extends string>({ value, options, onChange, extra, pi
             alignRight ? 'right-0' : 'left-0',
           ].join(' ')}
         >
+          {heading ? <p className="px-3 pb-1 pt-1.5 t-cap font-medium text-ink-3">{heading}</p> : null}
           <ul id={listId} role="listbox" aria-label={aria['aria-label']} className="flex flex-col">
             {options.map((option) => (
               <li key={option.value} role="presentation">

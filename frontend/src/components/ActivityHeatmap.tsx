@@ -13,6 +13,8 @@ type Props = {
   toggle?: boolean
   /** 웹 홈용: 아래 범례·선택 줄을 없애고(헤더로 옮김), 칸 크기는 홈 밀도 변수(--heat-cell-max)를 따르며, 아주 낮은 화면에서는 한 줄 요약만 보인다. */
   home?: boolean
+  /** 웹 기록 탭 사이드: 가로 스크롤 없이 패널 폭에 들어가는 만큼만 최신 주부터 그린다(칸 크기는 고정, 주 수를 폭에서 계산). */
+  fit?: boolean
 }
 
 /*
@@ -29,6 +31,8 @@ const HOME_CELL_MAX_PX = 48
 const HOME_CELL_MIN_PX = 8
 /** 기록 탭 데스크톱 전용 한 줄 모드의 고정 칸 크기(지시문 명시: 14px, 간격 3px). */
 const SCROLL_CELL_PX = 14
+/** fit 모드의 칸 크기. 좁은 사이드 패널에서도 칸이 눌려 보이지 않는 크기. */
+const FIT_CELL_PX = 12
 const MONTH_LABEL_ROW_PX = 14
 /**
  * P2 1번/S1 B단계: overflow-x:auto 스크롤바가 콘텐츠 박스 안쪽에서 공간을 차지해, 높이를 콘텐츠
@@ -56,7 +60,7 @@ const LEVEL_BG: Record<0 | 1 | 2 | 3, string> = {
   3: 'var(--color-base)',
 }
 
-export function ActivityHeatmap({ weeks: fixedWeeks, hobbyId, toggle = false, home = false }: Props) {
+export function ActivityHeatmap({ weeks: fixedWeeks, hobbyId, toggle = false, home = false, fit = false }: Props) {
   const today = todayLocalDate()
   const currentWeekStart = startOfWeekLocal(new Date())
   const [range, setRange] = useState<'half' | 'full'>('half')
@@ -64,22 +68,23 @@ export function ActivityHeatmap({ weeks: fixedWeeks, hobbyId, toggle = false, ho
   const [boxEl, setBoxEl] = useState<HTMLDivElement | null>(null)
   const [box, setBox] = useState({ w: 0, h: 0 })
   useLayoutEffect(() => {
-    if (!home || !boxEl) return
+    if (!(home || fit) || !boxEl) return
     const measure = () => setBox((prev) => (prev.w === boxEl.clientWidth && prev.h === boxEl.clientHeight ? prev : { w: boxEl.clientWidth, h: boxEl.clientHeight }))
     measure()
     const observer = new ResizeObserver(measure)
     observer.observe(boxEl)
     return () => observer.disconnect()
-  }, [home, boxEl])
-  const measured = home && box.w > 0
+  }, [home, fit, boxEl])
+  const measured = (home || fit) && box.w > 0
+  const fitWeeks = Math.max(4, Math.min(FULL_WEEKS, Math.floor((box.w + GAP_PX) / (FIT_CELL_PX + GAP_PX))))
   const homeCellRaw = Math.floor((box.h - (MONTH_LABEL_ROW_PX + 2) - 6 * GAP_PX) / 7)
   const homeCell = Math.min(HOME_CELL_MAX_PX, homeCellRaw)
   const showHomeGrid = !home || !measured || homeCellRaw >= HOME_CELL_MIN_PX
   const homeWeeks = Math.max(4, Math.min(FULL_WEEKS, Math.floor((box.w + GAP_PX) / (Math.max(HOME_CELL_MIN_PX, homeCell) + GAP_PX))))
-  const weeks = home ? (measured ? homeWeeks : fixedWeeks) : toggle ? (range === 'full' ? FULL_WEEKS : HALF_WEEKS) : fixedWeeks
+  const weeks = home ? (measured ? homeWeeks : fixedWeeks) : fit ? (measured ? fitWeeks : 12) : toggle ? (range === 'full' ? FULL_WEEKS : HALF_WEEKS) : fixedWeeks
   const fixedCell = toggle && range === 'full'
   // 기록 탭 데스크톱(toggle 없는 52주)만 한 줄 고정 칸 + 가로 스크롤 모드를 쓴다.
-  const scrollableSingleRow = weeks === FULL_WEEKS && !toggle && !home
+  const scrollableSingleRow = weeks === FULL_WEEKS && !toggle && !home && !fit
 
   const [selectedDate, setSelectedDate] = useState<string | null>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -91,7 +96,7 @@ export function ActivityHeatmap({ weeks: fixedWeeks, hobbyId, toggle = false, ho
     [currentWeekStart, weeks],
   )
   const from = weekStarts[0]
-  const queryFrom = home ? addDays(currentWeekStart, -(FULL_WEEKS - 1) * 7) : from
+  const queryFrom = home || fit ? addDays(currentWeekStart, -(FULL_WEEKS - 1) * 7) : from
   const columns = useMemo(
     () => weekStarts.map((weekStart) => Array.from({ length: 7 }, (_, dayIndex) => addDays(weekStart, dayIndex))),
     [weekStarts],
@@ -193,8 +198,8 @@ export function ActivityHeatmap({ weeks: fixedWeeks, hobbyId, toggle = false, ho
   }
 
   if (mapQuery.isLoading) {
-    return home ? (
-      <div ref={setBoxEl} className="min-h-0 flex-1 rounded-lg bg-rest motion-safe:animate-pulse" />
+    return home || fit ? (
+      <div ref={setBoxEl} className={['rounded-lg bg-rest motion-safe:animate-pulse', fit ? 'h-28' : 'min-h-0 flex-1'].join(' ')} />
     ) : (
       <Loading />
     )
@@ -292,9 +297,11 @@ export function ActivityHeatmap({ weeks: fixedWeeks, hobbyId, toggle = false, ho
       '--weeks': weeksForRow,
       '--cell': fixedCell
         ? `${FULL_CELL_PX}px`
-        : home
-          ? `${Math.max(HOME_CELL_MIN_PX, homeCell)}px`
-          : `clamp(9px, calc(100cqw / var(--weeks) - ${GAP_PX}px), ${MAX_CLAMP_CELL_PX}px)`,
+        : fit
+          ? `${FIT_CELL_PX}px`
+          : home
+            ? `${Math.max(HOME_CELL_MIN_PX, homeCell)}px`
+            : `clamp(9px, calc(100cqw / var(--weeks) - ${GAP_PX}px), ${MAX_CLAMP_CELL_PX}px)`,
     } as CSSProperties
   }
 
@@ -305,7 +312,7 @@ export function ActivityHeatmap({ weeks: fixedWeeks, hobbyId, toggle = false, ho
     return (
       <div style={{ display: 'flex', flexDirection: 'column', rowGap: '2px' }}>
         <div style={{ position: 'relative', height: '14px' }}>
-          {monthLabels.map(({ col, label }) => (
+          {monthLabels.filter(({ col }) => !fit || col <= weeks - 3).map(({ col, label }) => (
             <span
               key={col}
               data-col={col}
@@ -452,16 +459,18 @@ export function ActivityHeatmap({ weeks: fixedWeeks, hobbyId, toggle = false, ho
         renderScrollableRow()
       ) : (
         <div
-          ref={home ? setBoxEl : undefined}
+          ref={home || fit ? setBoxEl : undefined}
           style={
-            home
+            fit
+              ? ({ display: 'flex', justifyContent: 'flex-end', overflow: 'hidden', ...makeGridVars(weeks) } as CSSProperties)
+              : home
               ? ({ flex: '1 1 0', minHeight: 0, display: 'flex', alignItems: 'flex-start', justifyContent: 'flex-end', overflow: 'hidden', ...makeGridVars(weeks) } as CSSProperties)
               : ({ containerType: 'inline-size', ...makeGridVars(weeks) } as CSSProperties)
           }
         >
           <div
             ref={fixedCell ? scrollRef : undefined}
-            className={fixedCell ? 'scrollbar-none overflow-x-auto overflow-y-hidden' : 'overflow-x-visible overflow-y-hidden'}
+            className={fixedCell ? 'scrollbar-none overflow-x-auto overflow-y-hidden' : fit ? 'overflow-hidden' : 'overflow-x-visible overflow-y-hidden'}
           >
             {showHomeGrid ? renderClampedRow() : null}
           </div>

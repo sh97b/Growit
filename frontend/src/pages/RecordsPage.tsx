@@ -4,10 +4,10 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { ActivityHeatmap } from '../components/ActivityHeatmap'
 import { DotCompletionHost } from '../components/DotCompletionHost'
 import { HomeActivityCard } from '../components/HomeActivityCard'
-import { FilterBar } from '../components/FilterBar'
+import { ActiveFilterChips, RecordsFilterBar } from '../components/RecordsFilterBar'
+import { RecordNextChip } from '../components/RecordNextChip'
 import { ListPane } from '../components/ListPane'
 import { Loading } from '../components/Loading'
-import { Split } from '../components/PageLayout'
 import { Pagination } from '../components/Pagination'
 import { ReviewHeaderRow } from '../components/ReviewHeaderRow'
 import { PlusIcon } from '../components/icons'
@@ -73,7 +73,7 @@ export function RecordsPage() {
 
   useEffect(() => {
     setPage(0)
-  }, [filter.hobbyId, filter.q, filter.range.range, filter.range.from, filter.range.to])
+  }, [filter.hobbyId, filter.q, filter.range.range, filter.range.from, filter.range.to, filter.nextState])
 
   const hobbyNameById = new Map((allHobbies ?? []).map((hobby) => [hobby.id, hobby.name]))
 
@@ -83,7 +83,7 @@ export function RecordsPage() {
   })
 
   const listQuery = useQuery({
-    queryKey: ['records', 'list', filter.hobbyId, filter.q, from, to, page, pageSize],
+    queryKey: ['records', 'list', filter.hobbyId, filter.q, from, to, page, pageSize, filter.nextState],
     queryFn: () =>
       fetchRecords({
         hobbyId: filter.hobbyId ?? undefined,
@@ -92,6 +92,7 @@ export function RecordsPage() {
         to,
         page,
         size: pageSize,
+        nextAction: filter.nextState ?? undefined,
       }),
     placeholderData: keepPreviousData,
   })
@@ -132,20 +133,33 @@ export function RecordsPage() {
   }
 
   const filterBar = (
-    <FilterBar
-      search={{ value: filter.q, onChange: filter.setQ, placeholder: '기록 내용 검색' }}
+    <RecordsFilterBar
+      search={{ value: filter.q, onChange: filter.setQ }}
       hobby={{ value: filter.hobbyId, options: activeHobbies ?? [], onChange: filter.setHobbyId }}
       range={{ value: filter.range, onChange: filter.setRange }}
-      hasActiveFilter={filter.hasActiveFilter}
-      onReset={filter.reset}
+      nextState={{ value: filter.nextState, onChange: filter.setNextState }}
+      trailing={`기록 ${totalCount}개`}
     />
   )
+
+  const hasAnyFilter = filter.hasActiveFilter || filter.nextState != null
+  const RANGE_LABEL: Record<string, string> = { '30D': '최근 30일', MONTH: '이번 달', CUSTOM: '직접 선택한 기간' }
+  const NEXT_LABEL = { OPEN: '해 볼 일 남음', TRIED: '해 봤어요', HOLD: '보류' } as const
+  const filterChips = [
+    ...(filter.hobbyId != null ? [{ key: 'hobby', label: hobbyNameById.get(filter.hobbyId) ?? '분야', onRemove: () => filter.setHobbyId(null) }] : []),
+    ...(filter.range.range !== 'ALL'
+      ? [{ key: 'range', label: RANGE_LABEL[filter.range.range] ?? '기간', onRemove: () => filter.setRange({ range: 'ALL', from: '', to: '' }) }]
+      : []),
+    ...(filter.nextState ? [{ key: 'next', label: `제안: ${NEXT_LABEL[filter.nextState]}`, onRemove: () => filter.setNextState(null) }] : []),
+  ]
+  const chipsRow = <ActiveFilterChips chips={filterChips} onClearAll={filter.reset} />
 
   const main = (
     <>
       <MobileHeatmapCard hobbyId={filter.hobbyId} />
 
-      {filterBar}
+      {isDesktop ? null : filterBar}
+      {chipsRow}
 
       <ListPane
         listRef={containerRef}
@@ -157,7 +171,7 @@ export function RecordsPage() {
         {!listQuery.isLoading && totalCount === 0 ? (
           <div className="flex flex-col items-start gap-2 rounded-2xl bg-surface p-5">
             <p className="t-sub text-ink-2">조건에 맞는 기록이 없어요.</p>
-            {filter.hasActiveFilter ? (
+            {hasAnyFilter ? (
               <button
                 type="button"
                 onClick={filter.reset}
@@ -172,13 +186,17 @@ export function RecordsPage() {
         {!listQuery.isLoading && totalCount > 0 ? (
           <div className="grid grid-cols-1 content-start gap-2 lg:gap-3">
             {records.map((record, index) => {
-              const firstTag = record.analysis?.tags[0]
+              const firstTag = record.tags?.[0] ?? record.analysis?.tags[0]
+              const nextAction = record.analysis?.nextAction
               return (
-                <Link
+                <div
                   key={record.id}
                   ref={index === 0 ? measureCard : undefined}
+                  className="flex flex-col rounded-xl border border-line bg-white lg:flex-row lg:items-center"
+                >
+                <Link
                   to={`/records/${record.id}`}
-                  className="flex flex-col gap-1.5 rounded-xl border border-line bg-white p-3.5 text-ink no-underline lg:px-4 lg:py-4"
+                  className="flex min-w-0 flex-1 flex-col gap-1.5 p-3.5 text-ink no-underline lg:px-4 lg:py-4"
                 >
                   <span className="flex items-center justify-between gap-2">
                     <span className="text-caption-min font-semibold text-ink-2">
@@ -192,6 +210,12 @@ export function RecordsPage() {
                   </span>
                   <p className="line-clamp-2 font-serif t-body-lg text-ink lg:line-clamp-1">{highlightMatch(record.content, filter.q)}</p>
                 </Link>
+                {nextAction ? (
+                  <div className="flex-none px-3.5 pb-3 lg:py-0 lg:pb-0 lg:pl-0 lg:pr-4">
+                    <RecordNextChip recordId={record.id} text={nextAction.text} state={nextAction.state} />
+                  </div>
+                ) : null}
+                </div>
               )
             })}
           </div>
@@ -207,7 +231,7 @@ export function RecordsPage() {
         <HomeActivityCard
           grass={
             <>
-              <ActivityHeatmap weeks={52} hobbyId={filter.hobbyId} />
+              <ActivityHeatmap weeks={52} fit hobbyId={filter.hobbyId} />
               <YearSummary hobbyId={filter.hobbyId} />
             </>
           }
@@ -218,8 +242,11 @@ export function RecordsPage() {
 
   return (
     <div className="flex flex-col gap-4 lg:min-h-0 lg:flex-1">
-      <ReviewHeaderRow title="지난 기록" />
-      <Split main={main} side={side} className="lg:min-h-0 lg:flex-1" />
+      <ReviewHeaderRow title="지난 기록" action={isDesktop ? filterBar : undefined} grow />
+      <div className="flex flex-col gap-5 lg:min-h-0 lg:flex-1 lg:flex-row lg:items-start lg:gap-6">
+        <div className="flex min-w-0 flex-col gap-5 lg:h-full lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:overflow-x-hidden lg:overscroll-contain scrollbar-thin-fade">{main}</div>
+        <div className="flex min-w-0 flex-col gap-5 lg:w-[28%] lg:min-w-[17.5rem] lg:max-w-[26rem] lg:flex-none">{side}</div>
+      </div>
       {isDesktop && activityView === 'dot' ? <DotCompletionHost /> : null}
     </div>
   )

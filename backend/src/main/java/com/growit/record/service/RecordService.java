@@ -18,6 +18,7 @@ import com.growit.record.dto.RecordCreateRequest;
 import com.growit.record.dto.RecordListResponse;
 import com.growit.record.dto.RecordNeighbor;
 import com.growit.record.dto.RecordRelatedRecord;
+import com.growit.record.dto.RecordNextActionBrief;
 import com.growit.record.dto.RecordResponse;
 import com.growit.record.dto.RecordTagsRequest;
 import com.growit.record.dto.RecordTagsResponse;
@@ -93,6 +94,20 @@ public class RecordService {
 	@Transactional
 	public RecordListResponse list(Long userId, Long hobbyId, LocalDate from, LocalDate to, String q, Integer page,
 			Integer size) {
+		return list(userId, hobbyId, from, to, q, page, size, null);
+	}
+
+	/**
+	 * nextAction은 제안 상태 필터(OPEN=아직 안 한 제안이 있는 기록, TRIED, HOLD). 상태는 ai_analysis JSON 안에만 있어
+	 * DB에서 거를 수 없으므로, 이 필터를 쓸 때만 조건에 맞는 기록을 모두 읽어 메모리에서 거른 뒤 쪽을 자른다.
+	 */
+	@Transactional
+	public RecordListResponse list(Long userId, Long hobbyId, LocalDate from, LocalDate to, String q, Integer page,
+			Integer size, String nextAction) {
+		String stateFilter = normalizeNextActionFilter(nextAction);
+		if (stateFilter != null) {
+			return listByNextActionState(userId, hobbyId, from, to, q, page, size, stateFilter);
+		}
 		int pageNumber = page == null || page < 0 ? 0 : page;
 		int pageSize = size == null || size <= 0 ? DEFAULT_PAGE_SIZE : Math.min(size, MAX_PAGE_SIZE);
 		String normalizedQuery = normalizeSearchQuery(q);
@@ -105,6 +120,45 @@ public class RecordService {
 		result.getContent().forEach(this::correctStalePending);
 		List<RecordSummaryResponse> items = result.getContent().stream().map(this::toSummaryResponse).toList();
 		return new RecordListResponse(items, result.getTotalElements());
+	}
+
+	private String normalizeNextActionFilter(String raw) {
+		if (raw == null || raw.isBlank()) {
+			return null;
+		}
+		if (!"OPEN".equals(raw) && !"TRIED".equals(raw) && !"HOLD".equals(raw)) {
+			throw new ApiException(ErrorCode.VALIDATION_ERROR, "nextAction은 OPEN, TRIED, HOLD 중 하나여야 해요");
+		}
+		return raw;
+	}
+
+	private RecordListResponse listByNextActionState(Long userId, Long hobbyId, LocalDate from, LocalDate to, String q,
+			Integer page, Integer size, String stateFilter) {
+		int pageNumber = page == null || page < 0 ? 0 : page;
+		int pageSize = size == null || size <= 0 ? DEFAULT_PAGE_SIZE : Math.min(size, MAX_PAGE_SIZE);
+		Specification<ActivityRecord> spec = buildSpec(userId, hobbyId, from, to, normalizeSearchQuery(q));
+		Sort sort = Sort.by(Sort.Direction.DESC, "recordDate").and(Sort.by(Sort.Direction.DESC, "id"));
+		List<ActivityRecord> matched = activityRecordRepository.findAll(spec, sort).stream()
+				.filter(record -> record.getAiStatus() == AiStatus.DONE && record.getAiAnalysis() != null)
+				.filter(record -> matchesNextActionState(record, stateFilter))
+				.toList();
+		int fromIndex = Math.min(matched.size(), pageNumber * pageSize);
+		List<RecordSummaryResponse> items = matched.subList(fromIndex, Math.min(matched.size(), fromIndex + pageSize)).stream()
+				.map(this::toSummaryResponse).toList();
+		return new RecordListResponse(items, matched.size());
+	}
+
+	private boolean matchesNextActionState(ActivityRecord record, String stateFilter) {
+		StoredNextAction action;
+		try {
+			action = recordAnalysisService.readJson(record.getAiAnalysis()).nextAction();
+		} catch (ApiException e) {
+			return false;
+		}
+		if (action == null) {
+			return false;
+		}
+		return "OPEN".equals(stateFilter) ? action.state() == null : stateFilter.equals(action.state());
 	}
 
 	@Transactional
@@ -637,7 +691,9 @@ public class RecordService {
 		RecordAnalysisSummary analysis = null;
 		if (record.getAiStatus() == AiStatus.DONE) {
 			StoredAnalysis stored = recordAnalysisService.readJson(record.getAiAnalysis());
-			analysis = new RecordAnalysisSummary(stored.title(), recordAnalysisService.effectiveTags(record));
+			RecordNextActionBrief nextAction = stored.nextAction() == null ? null
+					: new RecordNextActionBrief(stored.nextAction().text(), stored.nextAction().state());
+			analysis = new RecordAnalysisSummary(stored.title(), recordAnalysisService.effectiveTags(record), nextAction);
 		}
 		return new RecordSummaryResponse(
 				record.getId(),
