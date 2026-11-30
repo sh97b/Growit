@@ -72,7 +72,13 @@ public class HobbyService {
 			hobby.setName(name);
 		}
 		if (request.goal() != null && request.goal().isPresent()) {
-			hobby.setGoal(request.goal().get());
+			String newGoal = request.goal().get();
+			hobby.setGoal(newGoal);
+			// 사용 중인 로드맵의 목표 문장도 같은 값으로 맞춘다(단계는 그대로, AI 호출 없음). 목표를 비우면 로드맵은 건드리지 않는다.
+			if (newGoal != null && !newGoal.isBlank()) {
+				roadmapRepository.findFirstByHobbyIdAndUserIdAndState(hobbyId, userId, com.growit.roadmap.entity.RoadmapState.ACTIVE)
+						.ifPresent(roadmap -> roadmap.changeGoalText(newGoal.trim()));
+			}
 		}
 		if (request.archived() != null) {
 			// 보관된 분야는 RecordService가 새 기록을 거절하는 기준이 된다.

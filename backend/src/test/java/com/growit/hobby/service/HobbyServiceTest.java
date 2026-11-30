@@ -45,6 +45,28 @@ class HobbyServiceTest {
 	}
 
 	@Test
+	void update_goal_syncsActiveRoadmapGoalTextOnly_andKeepsArchivedAndBlank() {
+		HobbyService service = hobbyService();
+		HobbyResponse hobby = service.create(1L, new HobbyCreateRequest("기타", "처음 목표"));
+		com.growit.roadmap.entity.Roadmap active = roadmapRepository.save(new com.growit.roadmap.entity.Roadmap(1L, hobby.id(), "처음 목표", null, 1));
+		com.growit.roadmap.entity.Roadmap archived = new com.growit.roadmap.entity.Roadmap(1L, hobby.id(), "옛 목표", null, 1);
+		archived.archive();
+		archived = roadmapRepository.save(archived);
+
+		service.update(1L, hobby.id(), new com.growit.hobby.dto.HobbyUpdateRequest(null,
+				org.openapitools.jackson.nullable.JsonNullable.of("바뀐 목표"), null));
+		roadmapRepository.flush();
+
+		assertThat(roadmapRepository.findById(active.getId()).orElseThrow().getGoalText()).isEqualTo("바뀐 목표");
+		assertThat(roadmapRepository.findById(archived.getId()).orElseThrow().getGoalText()).isEqualTo("옛 목표");
+
+		service.update(1L, hobby.id(), new com.growit.hobby.dto.HobbyUpdateRequest(null,
+				org.openapitools.jackson.nullable.JsonNullable.of(" "), null));
+		roadmapRepository.flush();
+		assertThat(roadmapRepository.findById(active.getId()).orElseThrow().getGoalText()).isEqualTo("바뀐 목표");
+	}
+
+	@Test
 	void create_savesHobby() {
 		HobbyService service = hobbyService();
 

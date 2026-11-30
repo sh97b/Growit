@@ -177,7 +177,7 @@ function DateChip({
 }) {
   const { open, setOpen, rootRef } = usePopover()
   return (
-    <div ref={rootRef} className="relative flex-none">
+    <div ref={rootRef} className="relative flex flex-none items-center">
       <button
         type="button"
         aria-haspopup="dialog"
@@ -190,6 +190,7 @@ function DateChip({
         {value ? shortDate(value) : '목표일 설정'}
         <ChevronDownIcon width={14} height={14} className="flex-none text-ink-2" />
       </button>
+      {value && value < todayLocalDate() ? <span className="ml-2 whitespace-nowrap t-cap text-ink-3">지난 날짜예요</span> : null}
       {open ? (
         <div
           role="dialog"
@@ -327,7 +328,7 @@ export function RoadmapPage() {
 }
 
 /** 목표 한 줄과 ✎ 수정. 비우고 저장하면 목표를 지운다. 웹에서는 한 줄 말줄임(hover로 전체). */
-function GoalLine({ hobby, onError }: { hobby: Hobby; onError: (message: string | null) => void }) {
+function GoalLine({ hobby, onError, onSaved }: { hobby: Hobby; onError: (message: string | null) => void; onSaved?: () => void }) {
   const updateHobby = useUpdateHobby()
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(hobby.goal ?? '')
@@ -339,7 +340,13 @@ function GoalLine({ hobby, onError }: { hobby: Hobby; onError: (message: string 
     onError(null)
     updateHobby.mutate(
       { id: hobby.id, patch: { goal: trimmed === '' ? null : trimmed } },
-      { onSuccess: () => setEditing(false), onError: (error) => onError(errorMessageOf(error)) },
+      {
+        onSuccess: () => {
+          setEditing(false)
+          if (trimmed !== '' && trimmed !== goal) onSaved?.()
+        },
+        onError: (error) => onError(errorMessageOf(error)),
+      },
     )
   }
 
@@ -393,6 +400,8 @@ function GoalLine({ hobby, onError }: { hobby: Hobby; onError: (message: string 
 }
 
 type Confirming = null | 'renew' | 'archive'
+
+const GOAL_NOTE_DISMISSED_KEY = 'growit.roadmap.goalNoteDismissed'
 
 function HobbyRoadmap({ hobby }: { hobby: Hobby }) {
   const hobbyId = hobby.id
@@ -482,7 +491,6 @@ function HobbyRoadmap({ hobby }: { hobby: Hobby }) {
       <RoadmapBody
         roadmap={roadmap}
         hobby={hobby}
-        goalChanged={goal !== '' && goal !== roadmap.goalText}
         confirming={confirming}
         onAskConfirm={setConfirming}
         onRenew={renew}
@@ -506,7 +514,6 @@ function HobbyRoadmap({ hobby }: { hobby: Hobby }) {
 function RoadmapBody({
   roadmap,
   hobby,
-  goalChanged,
   confirming,
   onAskConfirm,
   onRenew,
@@ -519,7 +526,6 @@ function RoadmapBody({
   roadmap: Roadmap
   hobby: Hobby
   /** 분야의 목표가 이 로드맵을 만들 때의 목표와 달라졌을 때 true. */
-  goalChanged: boolean
   confirming: Confirming
   onAskConfirm: (value: Confirming) => void
   onRenew: () => void
@@ -537,8 +543,25 @@ function RoadmapBody({
   const [selectedId, setSelectedId] = useState<number | null>(null)
   const [open, setOpen] = useState<Record<number, boolean>>({})
   const [adding, setAdding] = useState(false)
-  const counts = countItems(roadmap.steps)
   const currentId = currentStepId(roadmap.steps)
+  // 목표를 고쳐 저장하면 AI를 부르지 않고 문장만 바꾼 뒤 한 줄로 알려 준다. 한 번 닫으면 이 세션에서는 다시 띄우지 않는다.
+  const [goalNoteOpen, setGoalNoteOpen] = useState(false)
+  function onGoalSaved() {
+    try {
+      if (sessionStorage.getItem(GOAL_NOTE_DISMISSED_KEY) === '1') return
+    } catch {
+      // 저장소를 못 읽어도 안내는 보여 준다.
+    }
+    setGoalNoteOpen(true)
+  }
+  function dismissGoalNote() {
+    setGoalNoteOpen(false)
+    try {
+      sessionStorage.setItem(GOAL_NOTE_DISMISSED_KEY, '1')
+    } catch {
+      // 저장소를 못 써도 이 화면에서는 닫힌다.
+    }
+  }
   // 처음 열 때(고른 단계가 없을 때)와 고른 단계가 사라졌을 때는 현재 단계를 고른다.
   const selected =
     roadmap.steps.find((step) => step.id === selectedId) ??
@@ -556,12 +579,9 @@ function RoadmapBody({
   ) : (
     <div className="flex flex-none flex-wrap items-center gap-x-2 gap-y-1 lg:flex-nowrap lg:gap-3">
       <div className="min-w-0 basis-full lg:flex-1 lg:basis-auto">
-        <GoalLine hobby={hobby} onError={onError} />
+        <GoalLine hobby={hobby} onError={onError} onSaved={onGoalSaved} />
       </div>
       <DateChip value={roadmap.targetDate} onChange={changeTarget} disabled={updateTarget.isPending} />
-      <p className="min-w-0 flex-1 whitespace-nowrap t-sub text-ink-2 lg:flex-none" aria-live="polite">
-        {counts.total}개 중 {counts.done}개 체크했어요
-      </p>
       <ActionMenu
         label="로드맵 메뉴"
         items={[
@@ -601,10 +621,25 @@ function RoadmapBody({
     </div>
   ) : null
 
-  const goalNote = !readOnly && goalChanged ? (
-    <p className="flex-none t-cap text-ink-2">
-      이 로드맵은 &lsquo;{roadmap.goalText}&rsquo; 목표로 만들었어요. 새로 만들면 지금 목표로 다시 제안해요.
-    </p>
+  const goalNote = !readOnly && goalNoteOpen ? (
+    <div className="flex flex-none flex-wrap items-center gap-x-2 gap-y-1 rounded-xl bg-surface px-4 py-2">
+      <p className="t-sub text-ink">목표를 바꿨어요. 단계는 그대로예요.</p>
+      <button
+        type="button"
+        onClick={() => onAskConfirm('renew')}
+        className="inline-flex min-h-11 items-center rounded-full px-2 t-sub font-medium text-base-ink hover:bg-[color-mix(in_srgb,var(--color-base)_10%,transparent)] lg:min-h-9"
+      >
+        단계도 새로 만들까요?
+      </button>
+      <button
+        type="button"
+        aria-label="안내 닫기"
+        onClick={dismissGoalNote}
+        className="ml-auto inline-flex h-11 w-11 items-center justify-center rounded-full text-ink-2 hover:bg-[color-mix(in_srgb,var(--color-ink)_6%,transparent)] lg:h-9 lg:w-9"
+      >
+        <XIcon width={14} height={14} aria-hidden="true" />
+      </button>
+    </div>
   ) : null
 
   const adder = readOnly ? null : (
@@ -1607,7 +1642,6 @@ function ArchivedDetail({
     <RoadmapBody
       roadmap={roadmap}
       hobby={hobby}
-      goalChanged={false}
       confirming={null}
       onAskConfirm={() => {}}
       onRenew={() => {}}

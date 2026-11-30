@@ -27,7 +27,7 @@ public class Roadmap {
 	@Column(name = "hobby_id", nullable = false)
 	private Long hobbyId;
 
-	/** 만들 때의 분야 목표를 그대로 복사해 둔다(나중에 분야 목표를 고쳐도 이 로드맵의 목표 문장은 유지). */
+	/** 만들 때의 분야 목표를 복사해 둔다. 사용 중인 로드맵은 분야 목표를 고칠 때 같은 값으로 맞추고(AI 호출 없음), 보관한 로드맵은 만들 때 값을 유지한다. */
 	@Column(name = "goal_text", nullable = false, length = 200)
 	private String goalText;
 
@@ -74,6 +74,10 @@ public class Roadmap {
 
 	public String getGoalText() {
 		return goalText;
+	}
+
+	public void changeGoalText(String goalText) {
+		this.goalText = goalText;
 	}
 
 	public LocalDate getTargetDate() {
