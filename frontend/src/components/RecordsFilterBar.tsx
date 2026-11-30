@@ -26,8 +26,6 @@ type Props = {
   range: { value: DateRangeValue; onChange: (value: DateRangeValue) => void }
   nextState: { value: NextStateFilter; onChange: (value: NextStateFilter) => void }
   onReset: () => void
-  /** 맨 오른쪽(모바일은 필터 버튼 옆)에 놓는 작은 회색 건수. */
-  count: string
 }
 
 function OptionRow<T extends string | number | null>({
@@ -72,7 +70,7 @@ function OptionRow<T extends string | number | null>({
  * 지난 기록 탭의 도구 줄. 웹은 [검색창] [필터 ▾] … [기록 N개]만 두고(분야·기간·제안 상태는 필터 팝오버 안),
  * 모바일은 검색창 한 줄 + 아래 줄에 [필터 ▾]와 건수를 둔다. 선택은 즉시 적용된다.
  */
-export function RecordsFilterBar({ search, hobby, range, nextState, onReset, count }: Props) {
+export function RecordsFilterBar({ search, hobby, range, nextState, onReset }: Props) {
   const [open, setOpen] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
   const activeCount = (hobby.value != null ? 1 : 0) + (range.value.range !== 'ALL' ? 1 : 0) + (nextState.value ? 1 : 0)
@@ -102,7 +100,7 @@ export function RecordsFilterBar({ search, hobby, range, nextState, onReset, cou
     <div className="flex min-w-0 flex-col gap-2 lg:flex-row lg:items-center lg:gap-3">
       <SearchField value={search.value} onChange={search.onChange} placeholder="기록 내용 검색" />
 
-      <div className="flex min-w-0 items-center justify-between gap-3 lg:contents">
+      <div className="flex min-w-0 items-center gap-3 lg:contents">
         <div ref={rootRef} className="relative flex-none">
           <button
             type="button"
@@ -164,7 +162,6 @@ export function RecordsFilterBar({ search, hobby, range, nextState, onReset, cou
           ) : null}
         </div>
 
-        <span className="flex-none whitespace-nowrap t-cap text-ink-3 lg:ml-auto">{count}</span>
       </div>
     </div>
   )

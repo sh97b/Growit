@@ -77,6 +77,8 @@ export function ActivityHeatmap({ weeks: fixedWeeks, hobbyId, toggle = false, ho
   }, [home, fit, boxEl])
   const measured = (home || fit) && box.w > 0
   const fitWeeks = Math.max(4, Math.min(FULL_WEEKS, Math.floor((box.w + GAP_PX) / (FIT_CELL_PX + GAP_PX))))
+  // 폭에 칸이 정수 개만 들어가고 남는 폭은 칸 사이 간격에 나눠, 최신 주가 카드 안쪽 오른쪽 끝에 정확히 닿게 한다.
+  const fitGap = fit && measured && fitWeeks > 1 && fitWeeks < FULL_WEEKS ? Math.max(GAP_PX, (box.w - fitWeeks * FIT_CELL_PX) / (fitWeeks - 1)) : GAP_PX
   const homeCellRaw = Math.floor((box.h - (MONTH_LABEL_ROW_PX + 2) - 6 * GAP_PX) / 7)
   const homeCell = Math.min(HOME_CELL_MAX_PX, homeCellRaw)
   const showHomeGrid = !home || !measured || homeCellRaw >= HOME_CELL_MIN_PX
@@ -182,7 +184,8 @@ export function ActivityHeatmap({ weeks: fixedWeeks, hobbyId, toggle = false, ho
     const observer = new ResizeObserver(() => {
       const current = scrollRef.current
       if (!current) return
-      if (!userScrolledRef.current) scrollToEnd(current)
+      // 창·카드 폭이 바뀔 때는 손으로 옮겼더라도 최신 날짜가 오른쪽 끝에 오게 다시 맞춘다.
+      scrollToEnd(current)
       updateScrollButtons()
     })
     observer.observe(el)
@@ -321,7 +324,7 @@ export function ActivityHeatmap({ weeks: fixedWeeks, hobbyId, toggle = false, ho
                 ...LABEL_STYLE,
                 position: 'absolute',
                 top: 0,
-                left: `calc(${col} * (var(--cell) + ${GAP_PX}px))`,
+                left: `calc(${col} * (var(--cell) + ${fitGap}px))`,
                 color: 'var(--color-ink-3)',
               }}
             >
@@ -336,7 +339,7 @@ export function ActivityHeatmap({ weeks: fixedWeeks, hobbyId, toggle = false, ho
             gridAutoFlow: 'column',
             gridTemplateRows: `repeat(7, var(--cell))`,
             gridAutoColumns: 'var(--cell)',
-            columnGap: `${GAP_PX}px`,
+            columnGap: `${fitGap}px`,
             rowGap: `${GAP_PX}px`,
           }}
         >

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { ActivityHeatmap } from '../components/ActivityHeatmap'
@@ -16,7 +16,7 @@ import { useFitPageSize, useStablePageOnResize } from '../hooks/useFitPageSize'
 import { useHobbies } from '../hooks/useHobbies'
 import { useActivityView } from '../hooks/useActivityView'
 import { useIsDesktop } from '../hooks/useIsDesktop'
-import { addDays, formatMonthDay, todayLocalDate } from '../lib/date'
+import { formatMonthDay, todayLocalDate } from '../lib/date'
 import { fetchRecords } from '../lib/records'
 import { fetchActivityMap } from '../lib/stats'
 
@@ -170,7 +170,6 @@ export function RecordsPage() {
       range={{ value: filter.range, onChange: filter.setRange }}
       nextState={{ value: filter.nextState, onChange: filter.setNextState }}
       onReset={filter.reset}
-      count={`기록 ${totalCount}개`}
     />
   )
 
@@ -267,7 +266,6 @@ export function RecordsPage() {
         <HomeActivityCard
           fixedHeight
           grass={<ActivityHeatmap weeks={52} fit hobbyId={filter.hobbyId} />}
-          footer={<YearSummary hobbyId={filter.hobbyId} />}
         />
       ) : null}
     </div>
@@ -318,39 +316,5 @@ function MobileHeatmapCard({ hobbyId }: { hobbyId: number | null }) {
         </div>
       ) : null}
     </div>
-  )
-}
-
-/** 디자인에 없는 추가(LAYOUT-V2 3단계): 활동 지도 데이터로 클라이언트에서 계산하는 "올해 요약" 한 줄. */
-function YearSummary({ hobbyId }: { hobbyId: number | null }) {
-  const today = todayLocalDate()
-  const from = addDays(today, -364)
-  const query = useQuery({
-    queryKey: ['stats', 'activity-map', 'year-summary', from, today, hobbyId ?? null],
-    queryFn: () => fetchActivityMap({ from, to: today, hobbyId: hobbyId ?? undefined }),
-  })
-
-  const summary = useMemo(() => {
-    const entries = query.data ?? []
-    if (entries.length === 0) return null
-    const recordedDays = entries.length
-    const recordCount = entries.reduce((sum, entry) => sum + entry.count, 0)
-    const countByMonth = new Map<string, number>()
-    for (const entry of entries) {
-      const month = entry.date.slice(0, 7)
-      countByMonth.set(month, (countByMonth.get(month) ?? 0) + entry.count)
-    }
-    const topMonth = [...countByMonth.entries()].sort((a, b) => b[1] - a[1])[0]
-    const topMonthLabel = topMonth ? `${Number(topMonth[0].slice(5, 7))}월` : null
-    return { recordedDays, recordCount, topMonthLabel }
-  }, [query.data])
-
-  if (!summary) return null
-
-  return (
-    <p className="mt-3 border-t border-line pt-3 text-caption-min text-ink-2">
-      최근 1년 · 기록한 날 {summary.recordedDays}일 · 기록 {summary.recordCount}개
-      {summary.topMonthLabel ? ` · 가장 많이 쓴 달 ${summary.topMonthLabel}` : ''}
-    </p>
   )
 }

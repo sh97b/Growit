@@ -225,18 +225,14 @@ function DotPanelBody({ onStart, fit, compact }: { onStart: () => void; fit: boo
       ].join(' ')}
     >
       {pictureArea(picture)}
-      <div className={wide ? 'flex min-h-0 min-w-0 flex-1 flex-col justify-center overflow-hidden' : 'flex-none'}>{text}</div>
+      {text ? <div className={wide ? 'flex min-h-0 min-w-0 flex-1 flex-col justify-center overflow-hidden' : 'flex-none'}>{text}</div> : null}
     </div>
   )
 
   if (shown && compact) {
-    const done = goal == null
-    const remaining = shown.goalDays - shown.filledCount
     return layout(
       <DotGridView key={shown.id} goal={shown} fit />,
-      <p className="t-sub text-center text-ink">
-        {shown.title} · {done ? `${shown.goalDays}칸 완성` : `${shown.goalDays}칸 중 ${shown.filledCount}칸 · ${remaining}칸 남음`}
-      </p>,
+      null,
     )
   }
 
