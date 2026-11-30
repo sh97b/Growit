@@ -5,6 +5,7 @@ import {
   editAnalysisTags,
   fetchRecord,
   reanalyzeRecord,
+  saveUserTags,
   submitAnalysisFeedback,
   updateRecord,
   type AnalysisFeedbackPayload,
@@ -119,6 +120,23 @@ export function useAnswerRoadmapSuggestion() {
       answerRoadmapSuggestion(recordId, value),
     onSuccess: (_data, { recordId }) => {
       queryClient.invalidateQueries({ queryKey: ['records', recordId] })
+    },
+  })
+}
+
+/** 직접 고른 태그를 저장한다. 응답의 유효 태그로 상세 캐시를 바로 맞추고, 목록·집계는 다시 불러오게 한다. */
+export function useSaveUserTags() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, tags }: { id: number; tags: string[] }) => saveUserTags(id, tags),
+    onSuccess: (result, { id }) => {
+      queryClient.setQueryData<RecordDetail>(['records', id], (old) =>
+        old
+          ? { ...old, tags: result.tags, tagsSource: result.tagsSource, analysis: old.analysis ? { ...old.analysis, tags: result.tags } : null }
+          : old,
+      )
+      queryClient.invalidateQueries({ queryKey: ['records', 'list'] })
+      queryClient.invalidateQueries({ queryKey: ['stats'] })
     },
   })
 }

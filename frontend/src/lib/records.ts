@@ -70,6 +70,9 @@ export type RecordDetail = {
   analysis: RecordAnalysis | null
   /** 분석이 FAILED일 때, 하루 한도로 건너뛴 경우에만 'LIMIT'. 예전 응답에는 없다. */
   aiFailReason?: 'LIMIT' | 'PROVIDER_DOWN' | null
+  /** 유효 태그(직접 고친 것이 있으면 그것, 없으면 AI 태그)와 출처. 예전 응답에는 없다. */
+  tags?: string[]
+  tagsSource?: 'USER' | 'AI' | null
   previousRecord: RecordNeighbor | null
   nextRecord: RecordNeighbor | null
 }
@@ -88,6 +91,8 @@ export type RecordSummary = {
   isMilestone: boolean
   aiStatus: AiStatus
   analysis: RecordAnalysisSummary | null
+  tags?: string[]
+  tagsSource?: 'USER' | 'AI' | null
 }
 
 export type RecordListResult = { items: RecordSummary[]; totalCount: number }
@@ -186,6 +191,12 @@ export function submitAnalysisFeedback(id: number, payload: AnalysisFeedbackPayl
     method: 'PUT',
     body: payload,
   })
+}
+
+export type UserTagsResult = { tags: string[]; tagsSource: 'USER' | 'AI' | null }
+
+export function saveUserTags(id: number, tags: string[]) {
+  return apiRequest<UserTagsResult>(`/api/records/${id}/tags`, { method: 'PUT', body: { tags } })
 }
 
 export function editAnalysisTags(id: number, tags: string[]) {

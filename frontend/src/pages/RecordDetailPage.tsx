@@ -6,7 +6,7 @@ import { Button } from '../components/Button'
 import { ChangeFeedbackRow } from '../components/ChangeFeedbackRow'
 import { ChangeLabel, ChangeTexts } from '../components/ChangeTexts'
 import { EvidenceChip } from '../components/EvidenceChip'
-import { FeedbackRow } from '../components/FeedbackRow'
+import { RecordTagsSection } from '../components/RecordTagsSection'
 import { Loading } from '../components/Loading'
 import { NextActionStatus } from '../components/NextActionStatus'
 import { RoadmapSuggestionCard } from '../components/RoadmapSuggestionCard'
@@ -17,21 +17,17 @@ import {
   ChevronLeftIcon,
   ChevronRightIcon,
   PencilIcon,
-  PlusIcon,
   RefreshIcon,
   TrashIcon,
-  XIcon,
 } from '../components/icons'
 import { useCurrentUser } from '../hooks/useCurrentUser'
 import { useHobbies } from '../hooks/useHobbies'
-import { useDeleteRecord, useEditAnalysisTags, useReanalyzeRecord, useRecord, useSubmitAnalysisFeedback } from '../hooks/useRecords'
+import { useDeleteRecord, useReanalyzeRecord, useRecord } from '../hooks/useRecords'
 import { ApiError } from '../lib/api'
 import { formatMonthDay } from '../lib/date'
 import { FEELINGS } from '../lib/recordForm'
 import { AI_LIMIT_NOTICE, AI_PROVIDER_DOWN_NOTICE, type RecordAnalysis, type RecordDetail } from '../lib/records'
 
-const TAG_MAX_LENGTH = 12
-const TAGS_MAX_COUNT = 3
 
 export function RecordDetailPage() {
   const { id } = useParams()
@@ -185,15 +181,24 @@ function ChangeBlock({ record, analysis }: { record: RecordDetail; analysis: Rec
   )
 }
 
+/**
+ * AI 정리가 없는 기록(꺼짐·건너뜀·실패·아직 안 함)도 태그는 직접 달 수 있어야 해서, 정리 결과 카드 아래에
+ * 태그 영역을 따로 붙인다. 정리가 끝난 기록은 AnalysisBody 안의 태그 영역을 쓴다.
+ */
 function AnalysisSection({ record, aiEnabled }: { record: RecordDetail; aiEnabled: boolean }) {
-  const reanalyze = useReanalyzeRecord()
-  const feedback = useSubmitAnalysisFeedback()
-  const editTags = useEditAnalysisTags()
+  const body = <AnalysisBody record={record} aiEnabled={aiEnabled} />
+  if (record.aiStatus === 'PENDING' || (record.aiStatus === 'DONE' && record.analysis)) return body
+  return (
+    <div className="flex flex-col gap-3">
+      {body}
+      <RecordTagsSection record={record} />
+    </div>
+  )
+}
 
-  const [tagDrafts, setTagDrafts] = useState<string[]>([])
-  const [newTagInput, setNewTagInput] = useState('')
-  const [tagsError, setTagsError] = useState<string | null>(null)
-  const [tagsFeedbackError, setTagsFeedbackError] = useState<string | null>(null)
+function AnalysisBody({ record, aiEnabled }: { record: RecordDetail; aiEnabled: boolean }) {
+  const reanalyze = useReanalyzeRecord()
+
 
   if (record.aiStatus === 'PENDING') {
     return <AiProgressCard message="AI가 기록을 살펴보고 있어요" lines={3} />
@@ -254,75 +259,6 @@ function AnalysisSection({ record, aiEnabled }: { record: RecordDetail; aiEnable
 
   const analysis = record.analysis
 
-  function openTagsEdit() {
-    setTagDrafts(analysis.tags)
-    setTagsError(null)
-    setNewTagInput('')
-  }
-
-  function removeTagDraft(index: number) {
-    setTagDrafts((prev) => prev.filter((_, i) => i !== index))
-  }
-
-  function addTagDraft() {
-    const trimmed = newTagInput.trim()
-    if (!trimmed) return
-    if (trimmed.length > TAG_MAX_LENGTH) {
-      setTagsError(`태그는 ${TAG_MAX_LENGTH}자 이하여야 해요`)
-      return
-    }
-    if (tagDrafts.includes(trimmed)) {
-      setNewTagInput('')
-      return
-    }
-    if (tagDrafts.length >= TAGS_MAX_COUNT) {
-      setTagsError(`태그는 최대 ${TAGS_MAX_COUNT}개예요`)
-      return
-    }
-    setTagDrafts((prev) => [...prev, trimmed])
-    setNewTagInput('')
-    setTagsError(null)
-  }
-
-  function saveTags(markSaved: () => void) {
-    if (tagDrafts.length === 0) {
-      setTagsError('태그를 1개 이상 남겨 주세요')
-      return
-    }
-    editTags.mutate(
-      { id: record.id, tags: tagDrafts },
-      {
-        onSuccess: () => markSaved(),
-        onError: (mutationError) =>
-          setTagsError(mutationError instanceof ApiError ? mutationError.message : '고치지 못했어요'),
-      },
-    )
-  }
-
-  function handleConfirm() {
-    if (feedback.isPending) return
-    setTagsFeedbackError(null)
-    feedback.mutate(
-      { id: record.id, payload: { tags: 'CONFIRMED' } },
-      {
-        onError: (mutationError) =>
-          setTagsFeedbackError(mutationError instanceof ApiError ? mutationError.message : '잠시 후 다시 시도해 주세요'),
-      },
-    )
-  }
-
-  function handleDispute() {
-    if (feedback.isPending) return
-    setTagsFeedbackError(null)
-    feedback.mutate(
-      { id: record.id, payload: { tags: 'DISPUTED' } },
-      {
-        onError: (mutationError) =>
-          setTagsFeedbackError(mutationError instanceof ApiError ? mutationError.message : '잠시 후 다시 시도해 주세요'),
-      },
-    )
-  }
-
   return (
     <div className="flex flex-col gap-3">
       {analysis.title ? <h2 className="text-card-title">{analysis.title}</h2> : null}
@@ -332,91 +268,7 @@ function AnalysisSection({ record, aiEnabled }: { record: RecordDetail; aiEnable
 
       <AiLabel>AI 정리</AiLabel>
 
-      {analysis.tags.length > 0 ? (
-        <div className="flex flex-wrap gap-2">
-          {analysis.tags.map((tag) => (
-            <Tag key={tag} variant="topic">
-              {tag}
-            </Tag>
-          ))}
-        </div>
-      ) : null}
-
-      <FeedbackRow
-        question="태그가 맞나요?"
-        status={
-          analysis.tagsFeedback === 'CONFIRMED'
-            ? 'positive'
-            : analysis.tagsFeedback === 'DISPUTED'
-              ? 'negative'
-              : analysis.tagsFeedback === 'EDITED'
-                ? 'edited'
-                : null
-        }
-        pending={feedback.isPending}
-        onPositive={handleConfirm}
-        onNegative={handleDispute}
-        onBeforeOpenEdit={openTagsEdit}
-        editTriggerLabel="태그 고치기"
-        editedMessage="내가 고친 태그예요"
-        editedActionLabel="다시 고치기"
-        errorMessage={tagsFeedbackError}
-        editArea={({ markSaved, cancel }) => (
-          <div className="flex flex-col gap-3 rounded-2xl bg-surface p-[1.125rem]">
-            {analysis.tagsFeedback === 'DISPUTED' ? <p className="t-sub font-medium text-ink">어떻게 고칠까요?</p> : null}
-            <div className="flex flex-wrap gap-2">
-              {tagDrafts.map((tag, index) => (
-                <button
-                  key={tag}
-                  type="button"
-                  onClick={() => removeTagDraft(index)}
-                  aria-label={`${tag} 태그 지우기`}
-                  className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-line-2 bg-white px-4 t-sub font-medium text-ink"
-                >
-                  {tag}
-                  <XIcon width={14} height={14} />
-                </button>
-              ))}
-              {tagDrafts.length < TAGS_MAX_COUNT ? (
-                <div className="flex items-center gap-1.5">
-                  <input
-                    value={newTagInput}
-                    onChange={(event) => setNewTagInput(event.target.value)}
-                    onKeyDown={(event) => {
-                      if (event.key === 'Enter') {
-                        event.preventDefault()
-                        addTagDraft()
-                      }
-                    }}
-                    placeholder="태그 추가"
-                    maxLength={TAG_MAX_LENGTH}
-                    autoFocus
-                    className="h-11 w-28 rounded-lg border border-input bg-white px-3 t-sub text-ink outline-none"
-                  />
-                  <button
-                    type="button"
-                    onClick={addTagDraft}
-                    aria-label="태그 추가"
-                    className="inline-flex h-11 w-11 items-center justify-center rounded-lg border border-line-2 bg-white text-ink"
-                  >
-                    <PlusIcon width={16} height={16} />
-                  </button>
-                </div>
-              ) : null}
-            </div>
-            {tagsError ? <p className="text-caption-min text-[#6B3F0F]">{tagsError}</p> : null}
-            <p className="t-sub text-ink-2">고친 내용은 이 기록의 태그에만 반영돼요. 쓰신 글은 바뀌지 않아요.</p>
-            <div className="flex gap-2">
-              <Button type="button" size="sm" disabled={editTags.isPending} onClick={() => saveTags(markSaved)}>
-                저장
-              </Button>
-              <Button type="button" variant="secondary" size="sm" onClick={cancel}>
-                취소
-              </Button>
-            </div>
-          </div>
-        )}
-      />
+      <RecordTagsSection record={record} />
 
       {analysis.relatedRecords.length > 0 ? (
         <div className="flex flex-col gap-2 pt-2">
