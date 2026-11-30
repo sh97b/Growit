@@ -66,7 +66,9 @@ public class RecordAnalysisService {
 	/** 아무 기록에나 맞는 뻔한 제안 표현. 프롬프트가 막지만 서버도 한 번 더 거른다. */
 	static final List<String> GENERIC_PHRASES =
 			List.of("다시 연습", "복습", "꾸준히", "자신 있는 곳", "한 번 더 연습", "한 번 더 해");
-	private static final int NEXT_ACTION_REASON_MAX = 40;
+	/** reason 하드 한도. 프롬프트 목표(40자)보다 느슨하게 두어 1~2자 초과로 카드 전체가 버려지지 않게 한다. */
+	private static final int NEXT_ACTION_REASON_MAX = 70;
+	private static final int NEXT_ACTION_REASON_TARGET = 40;
 	/** 강한 칭찬 어간(변형 어미도 잡는다: 해내셨군요, 대단한 걸음이에요). 어려움을 넘겼거나 새로 해 본 일, 뚜렷한 진전이 있을 때만 어울려, 평범한 기록에서는 과한 칭찬으로 본다. */
 	static final List<String> WARM_STRONG = List.of("멋져", "대단", "해내", "해냈", "자랑스러", "잘하셨", "잘했", "장해", "큰 걸음", "큰 진전", "박수");
 	/** 성취형 support에 하나는 있어야 하는 직접 인정 어간. "자랑스러워할 만해요"처럼 간접적인 표현은 칭찬으로 안 읽혀 뺐다. */
@@ -228,6 +230,12 @@ public class RecordAnalysisService {
 				log.warn("NEXT_ACTION_MISSING recordId={} cause={}", input.recordId(), cause);
 			}
 			analysis = outcome.supportIssue() == null ? outcome.analysis() : withFallbackSupport(outcome, input);
+			if (analysis.change() == null || analysis.change().text() == null) {
+				String drop = outcome.changeDrop();
+				String cause = input.payload().context().isFirstRecord() && (drop == null || "AI_NULL".equals(drop))
+						? "NO_PREVIOUS" : drop == null ? "AI_NULL" : drop;
+				log.warn("CHANGE_NULL recordId={} cause={}", input.recordId(), cause);
+			}
 		} catch (AiLimitException e) {
 			// 하루 한도 때문에 건너뛴 것은 화면에서 "한도"로 따로 안내하려고 실패 이유를 남긴다.
 			analysis = null;
@@ -316,13 +324,13 @@ public class RecordAnalysisService {
 		StoredAnalysis merged = new StoredAnalysis(a.title(), a.tags(), a.relatedRecordIds(), a.change(), a.tagsFeedback(),
 				a.changeFeedback(), a.promptVersion(), a.model(), next, a.roadmapSuggestion());
 		return new ValidationOutcome(merged, chosen.supportIssue(), chosen.evidenceId(), chosen.overpraise(),
-				chosen.textIssue(), meta, chosen.styleRule(), drop);
+				chosen.textIssue(), meta, chosen.styleRule(), drop, chosen.changeDrop());
 	}
 
 	private ValidationOutcome acceptedWithOverpraise(ValidationOutcome outcome, AnalysisInput input) {
 		log.warn("SUPPORT_OVERPRAISE recordId={} achievement={}", input.recordId(), input.payload().record().achievement());
 		return new ValidationOutcome(outcome.analysis(), null, outcome.evidenceId(), false, null, outcome.nextActionMeta(),
-				outcome.styleRule(), outcome.nextActionDrop());
+				outcome.styleRule(), outcome.nextActionDrop(), outcome.changeDrop());
 	}
 
 	private StoredAnalysis withFallbackSupport(ValidationOutcome outcome, AnalysisInput input) {
@@ -343,7 +351,8 @@ public class RecordAnalysisService {
 
 	/** supportIssue가 null이 아니면 support가 규칙을 어긴 것이다(evidenceId는 그때 기본 문장을 붙일 근거 기록). */
 	private record ValidationOutcome(StoredAnalysis analysis, String supportIssue, Long evidenceId,
-			boolean overpraise, String textIssue, String nextActionMeta, String styleRule, String nextActionDrop) {
+			boolean overpraise, String textIssue, String nextActionMeta, String styleRule, String nextActionDrop,
+			String changeDrop) {
 	}
 
 	/**
@@ -468,7 +477,11 @@ public class RecordAnalysisService {
 		if (recordId != null) {
 			nextActionEvidenceIds.add(recordId);
 		}
+		lastChangeDrop.remove();
 		ChangeOutcome changeOutcome = sanitizeChange(node.path("change"), nextActionEvidenceIds, recordId, record);
+		String changeDrop = changeOutcome.change() == null || changeOutcome.change().text() == null
+				? lastChangeDrop.get() : null;
+		lastChangeDrop.remove();
 
 		// nextAction이 이상해도 나머지 결과는 살린다(전체 실패 금지).
 		lastNextActionMeta.remove();
@@ -485,7 +498,8 @@ public class RecordAnalysisService {
 		StoredAnalysis analysis = new StoredAnalysis(title, tags, relatedRecordIds, changeOutcome.change(), null, null,
 				PROMPT_VERSION, model, nextAction, suggestion);
 		return new ValidationOutcome(analysis, changeOutcome.supportIssue(), changeOutcome.evidenceId(),
-				changeOutcome.overpraise(), changeOutcome.textIssue(), nextActionMeta, changeOutcome.styleRule(), nextActionDrop);
+				changeOutcome.overpraise(), changeOutcome.textIssue(), nextActionMeta, changeOutcome.styleRule(), nextActionDrop,
+				changeDrop);
 	}
 
 	/** 입력으로 준 미완료 항목의 id만 받는다(남의 것·이미 체크한 것·지어낸 id는 버린다). 자동 체크는 하지 않는다. */
@@ -558,6 +572,7 @@ public class RecordAnalysisService {
 		if (changeNode.isMissingNode() || changeNode.isNull() || !changeNode.isObject()) {
 			// 객체 자체가 없으면 근거 기록도 없어 기본 문장을 붙일 수 없다. 로그만 남긴다.
 			log.warn("SUPPORT_MISSING recordId={}", recordId);
+			lastChangeDrop.set(changeNode.isObject() || changeNode.isMissingNode() || changeNode.isNull() ? "AI_NULL" : "DROPPED_FORMAT");
 			return new ChangeOutcome(null, null, null, false, null, null);
 		}
 		// 근거 id가 틀리면 어느 문장도 화면에 낼 수 없으므로 통째로 버린다.
@@ -565,12 +580,17 @@ public class RecordAnalysisService {
 		if (!evidenceNode.canConvertToLong() || !allowedIds.contains(evidenceNode.asLong())) {
 			log.warn("CHANGE_DROPPED recordId={} field=change|support reason=EVIDENCE length=- raw={}", recordId,
 					rawOf(changeNode));
+			lastChangeDrop.set("DROPPED_EVIDENCE");
 			return new ChangeOutcome(null, null, null, false, null, null);
 		}
 		long evidenceId = evidenceNode.asLong();
 		// 한쪽만 실패하면 그 필드만 버리고 나머지는 살린다.
 		String text = sanitizeChangeField(changeNode.path("text"), "change", CHANGE_TEXT_MAX, recordId, false, record);
 		String textReason = lastDropReason.get();
+		String textDropCode = lastFieldCode.get();
+		if (text == null) {
+			lastChangeDrop.set(textDropCode != null ? "DROPPED_" + textDropCode : "AI_NULL");
+		}
 		String textIssue = text == null && textReason != null && textReason.startsWith(UNGROUNDED_PREFIX) ? textReason : null;
 		JsonNode supportNode = changeNode.path("support");
 		String support = sanitizeChangeField(supportNode, "support", SUPPORT_TEXT_MAX, recordId, true, record);
@@ -600,6 +620,12 @@ public class RecordAnalysisService {
 	/** 직전 sanitizeChangeField가 버린 이유를 교정 지시 문장으로 넘기는 용도(호출 스레드 안에서만 쓴다). */
 	private final ThreadLocal<String> lastDropReason = new ThreadLocal<>();
 
+	/** change가 통째로 null이 된 이유(AI_NULL·DROPPED_EVIDENCE 등). CHANGE_NULL 로그의 cause에 쓴다. */
+	private final ThreadLocal<String> lastChangeDrop = new ThreadLocal<>();
+
+	/** 직전 sanitizeChangeField가 버린 이유 코드(NUMBER·FORBIDDEN·LENGTH·STYLE 등). */
+	private final ThreadLocal<String> lastFieldCode = new ThreadLocal<>();
+
 	/** 직전 sanitizeNextAction이 부가 작업 낱말로 버린 제안의 낱말(없으면 null). 호출 스레드 안에서만 쓴다. */
 	private final ThreadLocal<String> lastNextActionMeta = new ThreadLocal<>();
 
@@ -610,6 +636,7 @@ public class RecordAnalysisService {
 	private String sanitizeChangeField(JsonNode node, String field, int maxLength, Long recordId, boolean requireWarm,
 			AnalysisRecordInput record) {
 		lastDropReason.remove();
+		lastFieldCode.remove();
 		if (node.isMissingNode() || node.isNull()) {
 			return null;
 		}
@@ -793,6 +820,7 @@ public class RecordAnalysisService {
 	private String dropField(Long recordId, String field, String reason, JsonNode node, int length, String correction) {
 		droppedField(recordId, field, reason, node, length);
 		lastDropReason.set(correction);
+		lastFieldCode.set(reason);
 		return null;
 	}
 
@@ -837,8 +865,13 @@ public class RecordAnalysisService {
 		if (text.isEmpty() || text.length() > NEXT_ACTION_TEXT_MAX) {
 			return dropped(recordId, "LENGTH", actionNode, "text=" + text.length() + "/" + NEXT_ACTION_TEXT_MAX);
 		}
-		if (reason.isEmpty() || reason.length() > NEXT_ACTION_REASON_MAX) {
-			return dropped(recordId, "LENGTH", actionNode, "reason=" + reason.length() + "/" + NEXT_ACTION_REASON_MAX);
+		if (reason.isEmpty()) {
+			return dropped(recordId, "LENGTH", actionNode, "reason=0/" + NEXT_ACTION_REASON_MAX);
+		}
+		if (reason.length() > NEXT_ACTION_REASON_MAX) {
+			// reason은 부가 설명이라 카드를 버리지 않고 reason만 줄인다(자를 곳이 없으면 비운다).
+			reason = trimReason(reason);
+			log.info("NEXT_ACTION_TRIMMED recordId={} field=reason", recordId);
 		}
 		if (isForbiddenWording(text) || isForbiddenWording(reason)) {
 			return dropped(recordId, "FORBIDDEN", actionNode);
@@ -886,6 +919,26 @@ public class RecordAnalysisService {
 
 	private StoredNextAction dropped(Long recordId, String reason, JsonNode actionNode) {
 		return dropped(recordId, reason, actionNode, "-");
+	}
+
+	/** 앞 40자 안에서 마지막 문장 경계(마침표·쉼표·"해서" 등)까지만 남긴다. 경계가 없으면 빈 문자열. */
+	private static String trimReason(String reason) {
+		String head = reason.substring(0, NEXT_ACTION_REASON_TARGET);
+		int cut = -1;
+		for (String boundary : List.of(".", ",", "!", "?", "。")) {
+			cut = Math.max(cut, head.lastIndexOf(boundary));
+		}
+		int end = cut;
+		for (String connective : List.of("해서", "어서", "아서", "라서", "여서")) {
+			int index = head.lastIndexOf(connective);
+			if (index >= 0) {
+				end = Math.max(end, index + connective.length());
+			}
+		}
+		if (end < 2) {
+			return "";
+		}
+		return head.substring(0, end).replaceAll("[\\s,]+$", "").trim();
 	}
 
 	/**

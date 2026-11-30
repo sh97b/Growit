@@ -345,15 +345,13 @@ class RecordAnalysisServiceTest {
 
 	/** 하드 검사(필수 필드·길이)에 걸리는 응답은 nextAction만 버린다. 근거 id 누락은 하드가 아니다. */
 	@Test
-	void analyze_nextActionWithoutReasonOrWithLongReason_dropsNextActionOnly() {
+	void analyze_nextActionWithoutReason_dropsNextActionOnly() {
 		String noReason = "{\"text\":\"코드 전환을 천천히 쳐 봐요\",\"minutes\":7,\"evidenceRecordId\":%ID%}";
-		String longReason = actionJson("코드 전환을 천천히 쳐 봐요", "7", "코드 전환이 느렸어요" + "요".repeat(40), "%ID%");
-		for (String json : new String[] {noReason, longReason}) {
-			ActivityRecord result = analyzeWithNextAction(json);
 
-			assertThat(result.getAiStatus()).as(json).isEqualTo(AiStatus.DONE);
-			assertThat(result.getAiAnalysis()).as(json).contains("\"nextAction\":null");
-		}
+		ActivityRecord result = analyzeWithNextAction(noReason);
+
+		assertThat(result.getAiStatus()).isEqualTo(AiStatus.DONE);
+		assertThat(result.getAiAnalysis()).contains("\"nextAction\":null");
 	}
 
 	@Test
@@ -959,9 +957,84 @@ class RecordAnalysisServiceTest {
 
 		assertThat(analyzeWithNextAction(actionJson(eighty, "6", "코드 전환이 느렸어요", "%ID%")).getAiAnalysis())
 				.doesNotContain("\"nextAction\":null");
-		analyzeWithNextAction(actionJson("코드 전환을 쳐 봐요", "6", "코드 전환이 느렸어요" + "요".repeat(40), "%ID%"));
+		analyzeWithNextAction(actionJson("코드 전환을 쳐 봐요", "6", "코드 전환이 느렸어요" + "요".repeat(70), "%ID%"));
 
-		assertThat(logs).anyMatch(line -> line.contains("reason=LENGTH") && line.contains("detail=reason="));
+		assertThat(logs).anyMatch(line -> line.contains("NEXT_ACTION_TRIMMED") && line.contains("field=reason"));
+	}
+
+	// ---- T12: reason 한도 완화, change 누락 원인 로그 ----
+
+	@Test
+	void t12_reason41to70Chars_keepsNextActionAndReasonAsIs() {
+		java.util.List<String> logs = captureLogs();
+		String reason41 = "가".repeat(41);
+		String reason70 = "나".repeat(70);
+
+		ActivityRecord a = analyzeWithNextAction(actionJson("코드 전환을 쳐 봐요", "6", reason41, "%ID%"));
+		ActivityRecord b = analyzeWithNextAction(actionJson("코드 전환을 쳐 봐요", "6", reason70, "%ID%"));
+
+		assertThat(a.getAiAnalysis()).contains(reason41);
+		assertThat(b.getAiAnalysis()).contains(reason70);
+		assertThat(logs).noneMatch(l -> l.contains("NEXT_ACTION_DROPPED") || l.contains("field=reason"));
+	}
+
+	@Test
+	void t12_reasonOver70Chars_trimsOnlyReasonAtBoundary() {
+		java.util.List<String> logs = captureLogs();
+		String reason = "코드 전환이 느렸다고 적어서 " + "다".repeat(70);
+
+		ActivityRecord result = analyzeWithNextAction(actionJson("코드 전환을 쳐 봐요", "6", reason, "%ID%"));
+
+		assertThat(result.getAiAnalysis()).contains("\"reason\":\"코드 전환이 느렸다고 적어서\"").doesNotContain("\"nextAction\":null");
+		assertThat(logs).anyMatch(l -> l.contains("NEXT_ACTION_TRIMMED") && l.contains("field=reason"));
+	}
+
+	@Test
+	void t12_reasonOver70CharsWithoutBoundary_emptiesReasonButKeepsCard() {
+		ActivityRecord result = analyzeWithNextAction(actionJson("코드 전환을 쳐 봐요", "6", "가".repeat(71), "%ID%"));
+
+		assertThat(result.getAiAnalysis()).contains("\"reason\":\"\"").contains("코드 전환을 쳐 봐요");
+	}
+
+	@Test
+	void t12_text81Chars_stillDropsWholeNextAction() {
+		ActivityRecord result = analyzeWithNextAction(actionJson("코드 전환" + "가".repeat(76), "6", "코드 전환이 느렸어요", "%ID%"));
+
+		assertThat(result.getAiAnalysis()).contains("\"nextAction\":null");
+	}
+
+	private static final String WARM_SUPPORT = "오늘도 한 줄 남기셨네요. 이어 가는 것만으로 충분해요.";
+
+	private java.util.List<String> changeNullLogs(boolean withPrevious, String changeJson) {
+		java.util.List<String> logs = captureLogs();
+		Long hobbyId = createHobby(1L);
+		if (withPrevious) {
+			createPendingRecord(1L, hobbyId, LocalDate.of(2026, 10, 5), "연습");
+		}
+		ActivityRecord current = createPendingRecord(1L, hobbyId, LocalDate.of(2026, 10, 10), "연습");
+		stubAiResponse("{\"title\":\"연습\",\"tags\":[],\"relatedRecordIds\":[],\"change\":"
+				+ changeJson.replace("%ID%", String.valueOf(current.getId())) + ",\"nextAction\":null}");
+		service(enabledProperties()).analyze(current.getId(), 1L);
+		return logs;
+	}
+
+	@Test
+	void t12_changeNull_causeNoPreviousWhenFirstRecord() {
+		assertThat(changeNullLogs(false, "null")).anyMatch(l -> l.startsWith("CHANGE_NULL recordId=") && l.contains("cause=NO_PREVIOUS"));
+	}
+
+	@Test
+	void t12_changeNull_causeAiNullWhenPreviousExists() {
+		assertThat(changeNullLogs(true, "null")).anyMatch(l -> l.startsWith("CHANGE_NULL recordId=") && l.contains("cause=AI_NULL"));
+	}
+
+	@Test
+	void t12_changeNull_causeDroppedReasonWhenTextRejected() {
+		String forbidden = "{\"text\":\"실력이 늘었어요\",\"support\":\"" + WARM_SUPPORT + "\",\"evidenceRecordId\":%ID%}";
+		String badEvidence = "{\"text\":\"기록이 이어졌어요\",\"support\":\"" + WARM_SUPPORT + "\",\"evidenceRecordId\":999999}";
+
+		assertThat(changeNullLogs(true, forbidden)).anyMatch(l -> l.startsWith("CHANGE_NULL recordId=") && l.contains("cause=DROPPED_FORBIDDEN"));
+		assertThat(changeNullLogs(true, badEvidence)).anyMatch(l -> l.startsWith("CHANGE_NULL recordId=") && l.contains("cause=DROPPED_EVIDENCE"));
 	}
 
 	// ---- T7: 칭찬 강도(강함/부드러움), 강조어 금지, 과한 칭찬 재호출 ----
