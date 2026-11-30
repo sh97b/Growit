@@ -18,6 +18,7 @@ function formatLocalDateOf(date: Date): string {
 /** 기간 값(ALL/30D/MONTH/CUSTOM)을 실제 API에 보낼 from/to(YYYY-MM-DD)로 바꾼다. */
 export function resolveDateRange(value: DateRangeValue): { from?: string; to?: string } {
   if (value.range === '30D') return { from: addDays(todayLocalDate(), -30), to: todayLocalDate() }
+  if (value.range === '90D') return { from: addDays(todayLocalDate(), -90), to: todayLocalDate() }
   if (value.range === 'MONTH') return { from: startOfThisMonth(), to: todayLocalDate() }
   if (value.range === 'CUSTOM') return { from: value.from || undefined, to: value.to || undefined }
   return {}

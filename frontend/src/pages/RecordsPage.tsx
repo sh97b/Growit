@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { ActivityHeatmap } from '../components/ActivityHeatmap'
@@ -21,7 +21,7 @@ import { fetchRecords } from '../lib/records'
 import { fetchActivityMap } from '../lib/stats'
 
 // 기록 카드 한 칸의 최소 높이(패딩+caption 줄+본문 한 줄+테두리, rem). F3: 화면 높이에 맞춰 개수를 정한다.
-const CARD_MIN_HEIGHT_REM = 5.5
+const CARD_MIN_HEIGHT_REM = 6
 const CARD_GAP_REM = 0.75
 
 /** 검색어와 일치하는 부분을 <mark>로 강조한다(O1 D, 대소문자 구분 없음). */
@@ -53,26 +53,28 @@ export function RecordsPage() {
   // 모바일은 페이지 스크롤을 유지하므로 1열 5개를 그대로 쓴다.
   // S1 A단계: ready로 렌더·쿼리를 막지 않는다 — 기본값(또는 직전 값)으로 즉시 그린다.
   // 첫 카드를 실제로 잰 높이. 추정(rem)이 실제보다 작으면 마지막 카드가 반만 보이므로 잰 값을 우선한다.
+  // 줄 높이는 내용(1~2줄, 태그 유무)에 따라 다르다. 보이는 줄의 평균으로 개수를 잡고, 그렇게 그렸더니 마지막 줄이 잘리면
+  // 한 줄씩 줄여(fitAdjust) 잘리지 않게 한다. 창 크기·필터가 바뀌면 보정을 다시 0에서 시작한다.
   const [cardHeightPx, setCardHeightPx] = useState<number | null>(null)
-  const measureCard = useCallback((el: HTMLElement | null) => {
-    if (el && el.offsetHeight > 0) setCardHeightPx(el.offsetHeight)
-  }, [])
+  const [fitAdjust, setFitAdjust] = useState(0)
+  const rowEls = useRef(new Map<number, HTMLElement>())
   const { containerRef, pageSize: fitPageSize } = useFitPageSize({
     itemHeightRem: CARD_MIN_HEIGHT_REM,
     itemHeightPx: cardHeightPx,
     gapRem: CARD_GAP_REM,
     columns: 1,
-    min: 2,
+    min: 4,
     max: 12,
     defaultSize: 6,
   })
-  const pageSize = isDesktop ? fitPageSize : 5
+  const pageSize = isDesktop ? Math.max(4, fitPageSize + fitAdjust) : 5
   useStablePageOnResize(page, setPage, pageSize)
   const { data: activeHobbies } = useHobbies(false)
   const { data: allHobbies } = useHobbies(true)
 
   useEffect(() => {
     setPage(0)
+    setFitAdjust(0)
   }, [filter.hobbyId, filter.q, filter.range.range, filter.range.from, filter.range.to, filter.nextState])
 
   const hobbyNameById = new Map((allHobbies ?? []).map((hobby) => [hobby.id, hobby.name]))
@@ -96,6 +98,35 @@ export function RecordsPage() {
       }),
     placeholderData: keepPreviousData,
   })
+
+  useLayoutEffect(() => {
+    function measureRows() {
+      let sum = 0
+      let lastBottom = 0
+      rowEls.current.forEach((el) => {
+        sum += el.offsetHeight
+        lastBottom = Math.max(lastBottom, el.getBoundingClientRect().bottom)
+      })
+      const count = rowEls.current.size
+      if (count === 0) return
+      const average = Math.round(sum / count)
+      setCardHeightPx((prev) => (prev === average ? prev : average))
+      const listBottom = containerRef.current?.getBoundingClientRect().bottom ?? 0
+      // 훅이 평균 높이로 정한 개수와 아직 어긋난 동안(처음 6개 → 5개로 바뀌는 중)에는 보정하지 않는다.
+      const rootPx = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16
+      const gapPx = CARD_GAP_REM * rootPx
+      const expected = Math.min(12, Math.max(4, Math.floor(((containerRef.current?.clientHeight ?? 0) + gapPx) / (average + gapPx))))
+      if (isDesktop && count === pageSize && fitPageSize === expected && listBottom > 0 && lastBottom > listBottom + 1) setFitAdjust((prev) => Math.max(-8, prev - 1))
+    }
+    measureRows()
+    function onResize() {
+      setFitAdjust(0)
+      measureRows()
+    }
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [listQuery.data, isDesktop, pageSize, fitPageSize])
 
   // P1 2단계: 검색·필터로 총 페이지가 줄어들어 현재 페이지가 범위를 벗어나면 마지막 페이지로 보정한다.
   useEffect(() => {
@@ -138,12 +169,13 @@ export function RecordsPage() {
       hobby={{ value: filter.hobbyId, options: activeHobbies ?? [], onChange: filter.setHobbyId }}
       range={{ value: filter.range, onChange: filter.setRange }}
       nextState={{ value: filter.nextState, onChange: filter.setNextState }}
-      trailing={`기록 ${totalCount}개`}
+      onReset={filter.reset}
+      count={`기록 ${totalCount}개`}
     />
   )
 
   const hasAnyFilter = filter.hasActiveFilter || filter.nextState != null
-  const RANGE_LABEL: Record<string, string> = { '30D': '최근 30일', MONTH: '이번 달', CUSTOM: '직접 선택한 기간' }
+  const RANGE_LABEL: Record<string, string> = { '30D': '최근 30일', '90D': '최근 3개월', MONTH: '이번 달', CUSTOM: '직접 선택한 기간' }
   const NEXT_LABEL = { OPEN: '해 볼 일 남음', TRIED: '해 봤어요', HOLD: '보류' } as const
   const filterChips = [
     ...(filter.hobbyId != null ? [{ key: 'hobby', label: hobbyNameById.get(filter.hobbyId) ?? '분야', onRemove: () => filter.setHobbyId(null) }] : []),
@@ -152,7 +184,7 @@ export function RecordsPage() {
       : []),
     ...(filter.nextState ? [{ key: 'next', label: `제안: ${NEXT_LABEL[filter.nextState]}`, onRemove: () => filter.setNextState(null) }] : []),
   ]
-  const chipsRow = <ActiveFilterChips chips={filterChips} onClearAll={filter.reset} />
+  const chipsRow = <ActiveFilterChips chips={filterChips} />
 
   const main = (
     <>
@@ -185,36 +217,40 @@ export function RecordsPage() {
 
         {!listQuery.isLoading && totalCount > 0 ? (
           <div className="grid grid-cols-1 content-start gap-2 lg:gap-3">
-            {records.map((record, index) => {
-              const firstTag = record.tags?.[0] ?? record.analysis?.tags[0]
+            {records.map((record) => {
+              const tags = record.tags ?? record.analysis?.tags ?? []
               const nextAction = record.analysis?.nextAction
               return (
                 <div
                   key={record.id}
-                  ref={index === 0 ? measureCard : undefined}
-                  className="flex flex-col rounded-xl border border-line bg-white lg:flex-row lg:items-center"
+                  ref={(el) => {
+                    if (el) rowEls.current.set(record.id, el)
+                    else rowEls.current.delete(record.id)
+                  }}
+                  className="relative flex flex-col gap-0.5 rounded-xl border border-line bg-white px-3.5 py-2 text-ink lg:px-4"
                 >
-                <Link
-                  to={`/records/${record.id}`}
-                  className="flex min-w-0 flex-1 flex-col gap-1.5 p-3.5 text-ink no-underline lg:px-4 lg:py-4"
-                >
-                  <span className="flex items-center justify-between gap-2">
-                    <span className="text-caption-min font-semibold text-ink-2">
+                  <div className="flex min-h-6 items-center justify-between gap-2">
+                    <span className="t-sub font-semibold text-ink-2">
                       {formatMonthDay(record.recordDate)} · {hobbyNameById.get(record.hobbyId) ?? ''}
                     </span>
-                    {firstTag ? (
-                      <span className="inline-flex h-6 flex-none items-center rounded-md bg-tag-topic-bg px-2 text-caption-min font-medium text-tag-topic-fg">
-                        {firstTag}
-                      </span>
+                    {nextAction ? (
+                      <div className="relative z-10 flex-none">
+                        <RecordNextChip recordId={record.id} text={nextAction.text} state={nextAction.state} />
+                      </div>
                     ) : null}
-                  </span>
-                  <p className="line-clamp-2 font-serif t-body-lg text-ink lg:line-clamp-1">{highlightMatch(record.content, filter.q)}</p>
-                </Link>
-                {nextAction ? (
-                  <div className="flex-none px-3.5 pb-3 lg:py-0 lg:pb-0 lg:pl-0 lg:pr-4">
-                    <RecordNextChip recordId={record.id} text={nextAction.text} state={nextAction.state} />
                   </div>
-                ) : null}
+                  <Link
+                    to={`/records/${record.id}`}
+                    className="line-clamp-2 font-serif t-body-lg text-ink no-underline after:absolute after:inset-0 after:rounded-xl after:content-['']"
+                  >
+                    {highlightMatch(record.content, filter.q)}
+                  </Link>
+                  {tags.length > 0 ? (
+                    <p className="t-cap text-ink-3">
+                      {tags.slice(0, 3).map((tag) => `#${tag}`).join('  ')}
+                      {tags.length > 3 ? `  +${tags.length - 3}` : ''}
+                    </p>
+                  ) : null}
                 </div>
               )
             })}
@@ -229,12 +265,9 @@ export function RecordsPage() {
     <div className="hidden lg:block">
       {isDesktop ? (
         <HomeActivityCard
-          grass={
-            <>
-              <ActivityHeatmap weeks={52} fit hobbyId={filter.hobbyId} />
-              <YearSummary hobbyId={filter.hobbyId} />
-            </>
-          }
+          fixedHeight
+          grass={<ActivityHeatmap weeks={52} fit hobbyId={filter.hobbyId} />}
+          footer={<YearSummary hobbyId={filter.hobbyId} />}
         />
       ) : null}
     </div>

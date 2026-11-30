@@ -17,10 +17,15 @@ const OPTIONS: { value: ActivityView; label: string }[] = [
 export function HomeActivityCard({
   grass,
   home = false,
+  fixedHeight = false,
+  footer,
 }: {
   grass?: ReactNode
   /** 웹 홈: 제목·범례·토글을 한 줄 헤더로 합치고 여백은 홈 밀도 변수(--hpad)를 따른다. */
   home?: boolean
+  /** 웹 기록 탭 사이드: 잔디·도트 모두 카드 높이를 고정하고(모드를 바꿔도 크기가 움직이지 않는다) footer를 맨 아래에 둔다. */
+  fixedHeight?: boolean
+  footer?: ReactNode
 }) {
   const [view, setView] = useActivityView()
 
@@ -56,6 +61,36 @@ export function HomeActivityCard({
           {view === 'dot' ? <DotPanel fit /> : (grass ?? <ActivityHeatmap weeks={26} home />)}
         </div>
       </section>
+    )
+  }
+
+  if (fixedHeight) {
+    return (
+      <div className="flex h-[19rem] flex-col gap-3 overflow-hidden rounded-2xl bg-surface p-5">
+        <div className="flex flex-none items-center justify-end gap-2">
+          <div className="inline-flex rounded-lg border border-line-2 bg-white p-[0.1875rem]" role="group" aria-label="활동 지도 보기 방식">
+            {OPTIONS.map((option) => (
+              <button
+                key={option.value}
+                type="button"
+                aria-pressed={view === option.value}
+                onClick={() => setView(option.value)}
+                className={[
+                  'tap-min whitespace-nowrap rounded-md px-3 text-caption-min font-medium',
+                  view === option.value ? 'bg-ink text-white' : 'bg-transparent text-ink-2',
+                ].join(' ')}
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
+          {view === 'dot' ? <DotMenu /> : null}
+        </div>
+        <div className="flex min-h-0 flex-1 flex-col">
+          {view === 'dot' ? <DotPanel compact /> : (grass ?? <ActivityHeatmap weeks={26} />)}
+        </div>
+        {footer ? <div className="flex-none">{footer}</div> : null}
+      </div>
     )
   }
 

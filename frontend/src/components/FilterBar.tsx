@@ -1,14 +1,15 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { Dropdown } from './Dropdown'
-import { SearchIcon, XIcon } from './icons'
+import { SearchField } from './SearchField'
 
-export type RangeValue = 'ALL' | '30D' | 'MONTH' | 'CUSTOM'
+export type RangeValue = 'ALL' | '30D' | '90D' | 'MONTH' | 'CUSTOM'
 
 export type DateRangeValue = { range: RangeValue; from: string; to: string }
 
 const RANGE_OPTIONS: { value: RangeValue; label: string }[] = [
   { value: 'ALL', label: '전체 기간' },
   { value: '30D', label: '최근 30일' },
+  { value: '90D', label: '최근 3개월' },
   { value: 'MONTH', label: '이번 달' },
   { value: 'CUSTOM', label: '직접 선택' },
 ]
@@ -33,45 +34,12 @@ export function FilterBar({ search, hobby, range, hasActiveFilter, onReset, trai
   const hobbyOptions = [{ value: 'ALL', label: '전체' }, ...hobby.options.map((h) => ({ value: String(h.id), label: h.name }))]
   const hobbyValue = hobby.value == null ? 'ALL' : String(hobby.value)
 
-  // 입력은 바로 보여주고, 상위(URL·쿼리)로의 반영만 300ms 디바운스한다 — 매 글자마다 검색 요청이
-  // 나가지 않게 한다. 바깥에서 값이 바뀌면(초기화, 뒤로가기 등) 입력칸도 같이 맞춘다.
-  const [draft, setDraft] = useState(search.value)
-  useEffect(() => {
-    setDraft(search.value)
-  }, [search.value])
-  useEffect(() => {
-    if (draft === search.value) return
-    const timer = setTimeout(() => search.onChange(draft), 300)
-    return () => clearTimeout(timer)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [draft])
-
   return (
     // Q1 2번: 모바일(폭 1024 미만)은 고정 높이·flex-wrap 대신 세로로 쌓는다(검색창 한 줄, 그 아래
     // [분야][기간] 드롭다운 한 줄) — 줄바꿈이 생겨도 컨테이너 높이가 내용에 맞춰 늘어나 아래 목록을
     // 덮지 않는다. 데스크톱은 기존처럼 한 줄(h-10, 줄바꿈 없음).
     <div className="flex flex-col gap-2 lg:h-10 lg:flex-row lg:flex-nowrap lg:items-center">
-      <div className="relative h-11 w-full flex-none lg:h-10 lg:w-[clamp(10rem,19vw,22rem)] lg:max-w-full">
-        <SearchIcon width={16} height={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-3" />
-        <input
-          type="search"
-          value={draft}
-          onChange={(event) => setDraft(event.target.value)}
-          placeholder={search.placeholder ?? '검색'}
-          aria-label={search.placeholder ?? '검색'}
-          className="h-11 w-full rounded-lg border border-line-2 bg-white pl-9 pr-9 t-sub text-ink placeholder:text-ink-3 lg:h-10"
-        />
-        {draft ? (
-          <button
-            type="button"
-            onClick={() => setDraft('')}
-            aria-label="검색어 지우기"
-            className="absolute right-1.5 top-1/2 inline-flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full text-ink-2"
-          >
-            <XIcon width={14} height={14} />
-          </button>
-        ) : null}
-      </div>
+      <SearchField value={search.value} onChange={search.onChange} placeholder={search.placeholder ?? '검색'} />
 
       <div className="grid grid-cols-2 gap-2 lg:flex lg:flex-none lg:items-center">
         <Dropdown

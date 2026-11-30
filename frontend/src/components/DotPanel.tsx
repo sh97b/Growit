@@ -162,23 +162,24 @@ const GHOST_CELLS = Array.from({ length: 64 }, (_, index) => ({ x: index % 8, y:
  * 다른 기기에서 먼저 시작해 화면 상태가 바뀌어도(409 안내를 보여 주는 동안) 모달이 사라지지 않게 하려는 것이다.
  * fit이면 부모가 정해 준 높이를 그대로 쓰고(홈), 아니면 그림 영역이 고정 높이를 쓴다.
  */
-export function DotPanel({ fit = false }: { fit?: boolean }) {
+export function DotPanel({ fit = false, compact = false }: { fit?: boolean; compact?: boolean }) {
   const [starting, setStarting] = useState(false)
   return (
     <>
-      <DotPanelBody onStart={() => setStarting(true)} fit={fit} />
+      <DotPanelBody onStart={() => setStarting(true)} fit={fit} compact={compact} />
       {starting ? <DotStartFlow onClose={() => setStarting(false)} /> : null}
     </>
   )
 }
 
 /** 진행 중인 그림, 방금 완성한 그림, 아직 없는 상태를 차분하게 보여 준다. */
-function DotPanelBody({ onStart, fit }: { onStart: () => void; fit: boolean }) {
+function DotPanelBody({ onStart, fit, compact }: { onStart: () => void; fit: boolean; compact: boolean }) {
   const query = useDotsCurrent()
   const albumQuery = useDotAlbum()
   const hasAlbum = (albumQuery.data ?? []).length > 0
   const { ref, width, height } = useElementWidth()
-  const wide = width >= WIDE_MIN_PX
+  // compact(기록 탭 사이드의 고정 높이 카드): 그림을 남는 높이에 맞추고 설명은 그 아래 한 줄로 줄인다.
+  const wide = !compact && width >= WIDE_MIN_PX
   // 카드가 낮으면 글자 블록이 잘리지 않게 덜 중요한 줄부터 뺀다(도감 링크 → 남은 칸 안내).
   const roomy = !wide || height >= 190
   const tight = wide && height < 130
@@ -209,7 +210,7 @@ function DotPanelBody({ onStart, fit }: { onStart: () => void; fit: boolean }) {
   const pictureArea = (picture: ReactNode) => (
     <div
       className="min-h-0 min-w-0"
-      style={wide || fit ? { flex: '1 1 0' } : { height: STACK_PICTURE_AREA_PX, flex: 'none' }}
+      style={wide || fit || compact ? { flex: '1 1 0' } : { height: STACK_PICTURE_AREA_PX, flex: 'none' }}
     >
       {picture}
     </div>
@@ -220,13 +221,36 @@ function DotPanelBody({ onStart, fit }: { onStart: () => void; fit: boolean }) {
       className={[
         'flex min-h-0 w-full flex-1',
         wide ? 'flex-row items-stretch gap-6' : 'flex-col gap-3',
-        fit ? 'h-full' : '',
+        fit || compact ? 'h-full' : '',
       ].join(' ')}
     >
       {pictureArea(picture)}
       <div className={wide ? 'flex min-h-0 min-w-0 flex-1 flex-col justify-center overflow-hidden' : 'flex-none'}>{text}</div>
     </div>
   )
+
+  if (shown && compact) {
+    const done = goal == null
+    const remaining = shown.goalDays - shown.filledCount
+    return layout(
+      <DotGridView key={shown.id} goal={shown} fit />,
+      <p className="t-sub text-center text-ink">
+        {shown.title} · {done ? `${shown.goalDays}칸 완성` : `${shown.goalDays}칸 중 ${shown.filledCount}칸 · ${remaining}칸 남음`}
+      </p>,
+    )
+  }
+
+  if (compact && !shown) {
+    return layout(
+      <DotPicture width={8} height={8} palette={[]} cells={GHOST_CELLS} filledCount={0} ariaLabel="아직 시작하지 않은 도트 그림" fit ghost />,
+      <div className="flex items-center justify-center gap-3">
+        <p className="t-sub text-ink">도트 그림으로 기록을 쌓아 볼까요?</p>
+        <Button type="button" onClick={onStart}>
+          시작하기
+        </Button>
+      </div>,
+    )
+  }
 
   if (shown) {
     const done = goal == null

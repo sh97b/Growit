@@ -105,9 +105,13 @@ export function RecordNextChip({ recordId, text, state }: { recordId: number; te
           setError(null)
           setOpen((prev) => !prev)
         }}
-        className={['inline-flex min-h-11 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 t-sub font-medium lg:min-h-9', tone].join(' ')}
+        className={[
+          // 눈에 보이는 높이는 24px, 눌리는 영역은 ::before로 44px까지 넓힌다.
+          'relative inline-flex h-6 items-center gap-1 whitespace-nowrap rounded-full border px-2.5 t-cap font-medium before:absolute before:-inset-x-1 before:-inset-y-2.5 before:content-[\'\']',
+          tone,
+        ].join(' ')}
       >
-        {state === 'TRIED' ? <CheckIcon width={14} height={14} aria-hidden="true" /> : null}
+        {state === 'TRIED' ? <CheckIcon width={12} height={12} aria-hidden="true" /> : null}
         {label}
       </button>
 
