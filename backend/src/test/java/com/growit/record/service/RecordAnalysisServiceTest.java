@@ -343,15 +343,31 @@ class RecordAnalysisServiceTest {
 		}
 	}
 
-	/** 하드 검사(필수 필드·길이)에 걸리는 응답은 nextAction만 버린다. 근거 id 누락은 하드가 아니다. */
+	/** reason은 없거나 비어 있어도 카드를 살린다(reason 없이 저장). 나머지 하드 검사는 그대로 nextAction만 버린다. */
 	@Test
-	void analyze_nextActionWithoutReason_dropsNextActionOnly() {
-		String noReason = "{\"text\":\"코드 전환을 천천히 쳐 봐요\",\"minutes\":7,\"evidenceRecordId\":%ID%}";
+	void analyze_nextActionWithoutOrEmptyReason_keepsCardWithoutReason() {
+		String missing = "{\"text\":\"코드 전환을 천천히 쳐 봐요\",\"minutes\":7,\"evidenceRecordId\":%ID%}";
+		String nullReason = "{\"text\":\"코드 전환을 천천히 쳐 봐요\",\"minutes\":7,\"reason\":null,\"evidenceRecordId\":%ID%}";
+		String empty = actionJson("코드 전환을 천천히 쳐 봐요", "7", "", "%ID%");
+		String blank = actionJson("코드 전환을 천천히 쳐 봐요", "7", "   ", "%ID%");
+		for (String json : new String[] {missing, nullReason, empty, blank}) {
+			ActivityRecord result = analyzeWithNextAction(json);
 
-		ActivityRecord result = analyzeWithNextAction(noReason);
+			assertThat(result.getAiStatus()).as(json).isEqualTo(AiStatus.DONE);
+			assertThat(result.getAiAnalysis()).as(json).contains("코드 전환을 천천히 쳐 봐요").doesNotContain("\"nextAction\":null");
+			assertThat(result.getAiAnalysis()).as(json).contains("\"reason\":null");
+		}
+	}
 
-		assertThat(result.getAiStatus()).isEqualTo(AiStatus.DONE);
-		assertThat(result.getAiAnalysis()).contains("\"nextAction\":null");
+	@Test
+	void analyze_nextActionWithoutReason_stillDroppedByOtherHardChecks() {
+		for (String json : new String[] {
+				"{\"text\":\"코드 전환을 천천히 쳐 봐요\",\"minutes\":11,\"evidenceRecordId\":%ID%}",
+				"{\"text\":\"" + "가".repeat(81) + "\",\"minutes\":7,\"evidenceRecordId\":%ID%}",
+				"{\"text\":\"반드시 코드 전환을 쳐 봐요\",\"minutes\":7,\"evidenceRecordId\":%ID%}",
+				"{\"text\":\"코드 전환을 쳐 봐요\",\"minutes\":7,\"reason\":5,\"evidenceRecordId\":%ID%}"}) {
+			assertThat(analyzeWithNextAction(json).getAiAnalysis()).as(json).contains("\"nextAction\":null");
+		}
 	}
 
 	@Test
@@ -993,7 +1009,7 @@ class RecordAnalysisServiceTest {
 	void t12_reasonOver70CharsWithoutBoundary_emptiesReasonButKeepsCard() {
 		ActivityRecord result = analyzeWithNextAction(actionJson("코드 전환을 쳐 봐요", "6", "가".repeat(71), "%ID%"));
 
-		assertThat(result.getAiAnalysis()).contains("\"reason\":\"\"").contains("코드 전환을 쳐 봐요");
+		assertThat(result.getAiAnalysis()).contains("\"reason\":null").contains("코드 전환을 쳐 봐요");
 	}
 
 	@Test

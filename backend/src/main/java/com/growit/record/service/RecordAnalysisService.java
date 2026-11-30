@@ -848,7 +848,7 @@ public class RecordAnalysisService {
 		JsonNode minutesNode = actionNode.path("minutes");
 		JsonNode reasonNode = actionNode.path("reason");
 		if (!textNode.isTextual() || !minutesNode.isIntegralNumber() || !minutesNode.canConvertToInt()
-				|| !reasonNode.isTextual()) {
+				|| !(reasonNode.isTextual() || reasonNode.isMissingNode() || reasonNode.isNull())) {
 			return dropped(recordId, "FIELD", actionNode);
 		}
 		String text = textNode.asText().trim();
@@ -857,16 +857,14 @@ public class RecordAnalysisService {
 			log.info("NEXT_ACTION_TRIMMED recordId={}", recordId);
 			text = trimmed;
 		}
-		String reason = reasonNode.asText().trim();
+		// reason은 부가 설명이라 없거나 비어 있어도 카드는 살린다(화면은 reason 없이 분만 보여 준다).
+		String reason = reasonNode.isTextual() ? reasonNode.asText().trim() : "";
 		int minutes = minutesNode.asInt();
 		if (minutes < NEXT_ACTION_MIN_MINUTES || minutes > NEXT_ACTION_MAX_MINUTES) {
 			return dropped(recordId, "RANGE", actionNode);
 		}
 		if (text.isEmpty() || text.length() > NEXT_ACTION_TEXT_MAX) {
 			return dropped(recordId, "LENGTH", actionNode, "text=" + text.length() + "/" + NEXT_ACTION_TEXT_MAX);
-		}
-		if (reason.isEmpty()) {
-			return dropped(recordId, "LENGTH", actionNode, "reason=0/" + NEXT_ACTION_REASON_MAX);
 		}
 		if (reason.length() > NEXT_ACTION_REASON_MAX) {
 			// reason은 부가 설명이라 카드를 버리지 않고 reason만 줄인다(자를 곳이 없으면 비운다).
@@ -914,7 +912,7 @@ public class RecordAnalysisService {
 				log.warn("NEXT_ACTION_SOFT recordId={} reason={} raw={}", recordId, soft, rawOf(actionNode));
 			}
 		}
-		return new StoredNextAction(text, minutes, null, reason, evidenceId);
+		return new StoredNextAction(text, minutes, null, reason.isEmpty() ? null : reason, evidenceId);
 	}
 
 	private StoredNextAction dropped(Long recordId, String reason, JsonNode actionNode) {
