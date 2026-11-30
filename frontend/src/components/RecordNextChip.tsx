@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { CheckIcon } from './icons'
 import { ApiError } from '../lib/api'
@@ -11,6 +12,10 @@ const OPTIONS: { value: NextActionState; label: string }[] = [
 ]
 
 const POPOVER_WIDTH_PX = 288
+const POPOVER_EST_HEIGHT_PX = 210
+const VIEWPORT_MARGIN_PX = 8
+/** 한 번에 팝오버 하나만 열리게, 열 때 다른 칩에 알린다. */
+const OPEN_EVENT = 'growit:next-chip-open'
 
 /**
  * 기록 행의 "다음에 해 볼 일" 상태 칩. 누르면 작은 팝오버가 열려 그 자리에서 상태를 바꾼다.
@@ -24,6 +29,8 @@ export function RecordNextChip({ recordId, text, state }: { recordId: number; te
   const [pos, setPos] = useState<{ left: number; top: number; above: boolean } | null>(null)
   const rootRef = useRef<HTMLDivElement>(null)
   const buttonRef = useRef<HTMLButtonElement>(null)
+  const popRef = useRef<HTMLDivElement>(null)
+  const idRef = useRef(`chip-${recordId}`)
 
   const mutation = useMutation({
     mutationFn: (value: NextActionState) => setNextActionState(recordId, value),
@@ -56,8 +63,10 @@ export function RecordNextChip({ recordId, text, state }: { recordId: number; te
   useLayoutEffect(() => {
     if (!open || !buttonRef.current) return
     const rect = buttonRef.current.getBoundingClientRect()
-    const left = Math.max(8, Math.min(window.innerWidth - POPOVER_WIDTH_PX - 8, rect.right - POPOVER_WIDTH_PX))
-    const above = window.innerHeight - rect.bottom < 230 && rect.top > 230
+    const left = Math.max(VIEWPORT_MARGIN_PX, Math.min(window.innerWidth - POPOVER_WIDTH_PX - VIEWPORT_MARGIN_PX, rect.right - POPOVER_WIDTH_PX))
+    const height = popRef.current?.offsetHeight ?? POPOVER_EST_HEIGHT_PX
+    const spaceBelow = window.innerHeight - rect.bottom - VIEWPORT_MARGIN_PX
+    const above = spaceBelow < height + 6 && rect.top - VIEWPORT_MARGIN_PX > spaceBelow
     setPos({ left, top: above ? rect.top - 6 : rect.bottom + 6, above })
   }, [open])
 
@@ -65,8 +74,14 @@ export function RecordNextChip({ recordId, text, state }: { recordId: number; te
     if (!open) return
     const close = () => setOpen(false)
     function onPointerDown(event: PointerEvent) {
-      if (rootRef.current && !rootRef.current.contains(event.target as Node)) close()
+      const target = event.target as Node
+      if (rootRef.current?.contains(target) || popRef.current?.contains(target)) return
+      close()
     }
+    function onOtherOpen(event: Event) {
+      if ((event as CustomEvent<string>).detail !== idRef.current) close()
+    }
+    window.addEventListener(OPEN_EVENT, onOtherOpen)
     function onKey(event: KeyboardEvent) {
       if (event.key === 'Escape') {
         close()
@@ -80,6 +95,7 @@ export function RecordNextChip({ recordId, text, state }: { recordId: number; te
     return () => {
       document.removeEventListener('pointerdown', onPointerDown)
       document.removeEventListener('keydown', onKey)
+      window.removeEventListener(OPEN_EVENT, onOtherOpen)
       window.removeEventListener('resize', close)
       window.removeEventListener('scroll', close, true)
     }
@@ -103,6 +119,7 @@ export function RecordNextChip({ recordId, text, state }: { recordId: number; te
         aria-label={`다음에 해 볼 일: ${label}. 눌러서 바꾸기`}
         onClick={() => {
           setError(null)
+          if (!open) window.dispatchEvent(new CustomEvent(OPEN_EVENT, { detail: idRef.current }))
           setOpen((prev) => !prev)
         }}
         className={[
@@ -115,8 +132,10 @@ export function RecordNextChip({ recordId, text, state }: { recordId: number; te
         {label}
       </button>
 
-      {open ? (
+      {open
+        ? createPortal(
         <div
+          ref={popRef}
           role="dialog"
           aria-label="다음에 해 볼 일 상태"
           style={{
@@ -127,7 +146,7 @@ export function RecordNextChip({ recordId, text, state }: { recordId: number; te
             transform: pos?.above ? 'translateY(-100%)' : undefined,
             visibility: pos ? 'visible' : 'hidden',
           }}
-          className="z-30 flex flex-col gap-2 rounded-xl border border-line-2 bg-white p-3 shadow-sm"
+          className="z-[100] flex flex-col gap-2 rounded-xl border border-line-2 bg-white p-3 shadow-lg"
         >
           <p className="line-clamp-1 font-serif t-sub text-ink">{text}</p>
           <div role="radiogroup" aria-label="다음에 해 볼 일 상태" className="flex flex-col">
@@ -155,8 +174,10 @@ export function RecordNextChip({ recordId, text, state }: { recordId: number; te
               )
             })}
           </div>
-        </div>
-      ) : null}
+        </div>,
+        document.body,
+      )
+        : null}
       {error ? <p className="mt-1 t-cap text-ink-2">{error}</p> : null}
     </div>
   )
