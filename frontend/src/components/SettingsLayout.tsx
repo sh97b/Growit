@@ -3,6 +3,7 @@ import { SettingsShell } from './PageLayout'
 import { Button } from './Button'
 import { ChevronLeftIcon, ChevronRightIcon } from './icons'
 import { useCurrentUser } from '../hooks/useCurrentUser'
+import { useIsDesktop } from '../hooks/useIsDesktop'
 import { useAuth } from '../lib/auth'
 
 type MenuItem = { to: string; label: string; requiresPassword?: boolean }
@@ -26,19 +27,22 @@ export function SettingsLayout() {
   const navigate = useNavigate()
   const { logout } = useAuth()
   const { data: currentUser } = useCurrentUser()
+  const isDesktop = useIsDesktop()
 
   function handleLogout() {
     logout()
     navigate('/login', { replace: true })
   }
 
-  const isMenuView = location.pathname === '/settings'
+  // 끝의 /를 무시하고, 웹에서 /settings(index)는 활동 분야 관리가 열려 있으므로 그 메뉴를 선택 상태로 본다.
+  const path = location.pathname.replace(/\/+$/, '') || '/'
+  const isMenuView = path === '/settings'
   const visibleItems = MENU_ITEMS.filter((item) => !item.requiresPassword || currentUser?.hasPassword !== false)
 
   const menu = (
     <nav aria-label="설정 메뉴" className="flex flex-col">
       {visibleItems.map((item) => {
-        const active = location.pathname === item.to
+        const active = path === item.to || (isDesktop && path === '/settings' && item.to === '/settings/hobbies')
         return (
           <Link
             key={item.to}
