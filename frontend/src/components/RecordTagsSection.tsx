@@ -209,6 +209,7 @@ export function RecordTagsSection({ record }: { record: RecordDetail }) {
               onPositive={handleConfirm}
               onNegative={handleDispute}
               errorMessage={feedbackError}
+              collapseOnNegative
             />
           ) : null}
         </>

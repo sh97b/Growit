@@ -374,6 +374,11 @@ select:focus-visible {
   overflow: hidden;
   min-height: 0;
 }
+@media (prefers-reduced-motion: reduce) {
+  .grid-collapse {
+    transition: none;
+  }
+}
 
 /*
  * 웹 홈(폭 1024 이상) 연속 스케일. 열을 "뷰포트 − 헤더" 높이로 고정하고 container-type:size 로 만든 뒤,
