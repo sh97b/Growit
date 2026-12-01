@@ -1069,3 +1069,74 @@ button:focus-visible,
 [role='tab']:focus-visible {
   box-shadow: inset 0 0 0 2px var(--color-base);
 }
+
+/*
+ * 상단 헤더(HD): 메뉴 링크·기록하기·프로필의 hover/눌림. 링크는 연한 배경 알약+진한 글자(현재 페이지는 밑줄 유지),
+ * 기록하기는 한 단계 진한 초록+--sh-2, 프로필은 배경 변화+--sh-2. 포커스 링은 위의 전역 규칙을 따른다.
+ */
+.hd-link {
+  display: flex;
+  align-items: center;
+  border-bottom: 2px solid transparent;
+  color: var(--color-ink-2);
+  font-size: var(--fs-body);
+  font-weight: 500;
+  text-decoration: none;
+}
+.hd-link > span {
+  padding: 6px 12px;
+  border-radius: var(--r-ctl);
+  transition: background-color var(--tr), color var(--tr);
+}
+.hd-link[aria-current='page'] {
+  border-bottom-color: var(--color-ink);
+  color: var(--color-ink);
+  font-weight: 600;
+}
+.hd-cta,
+.hd-profile {
+  transition: background-color var(--tr), box-shadow var(--tr), transform var(--tr);
+}
+@media (hover: hover) {
+  .hd-link:hover > span {
+    background: color-mix(in srgb, var(--color-ink) 7%, transparent);
+    color: var(--color-ink);
+  }
+  .hd-cta:hover {
+    background: var(--color-base-ink);
+    box-shadow: var(--sh-2);
+  }
+  .hd-profile:hover {
+    background: color-mix(in srgb, var(--color-base) 20%, white);
+  }
+}
+.hd-link:active > span {
+  background: color-mix(in srgb, var(--color-ink) 12%, transparent);
+}
+.hd-cta:active {
+  background: color-mix(in srgb, var(--color-base-ink) 88%, black);
+  box-shadow: var(--sh-1);
+  transform: translateY(1px);
+}
+.hd-profile:active {
+  background: color-mix(in srgb, var(--color-base) 28%, white);
+}
+.tab-link > span:first-child {
+  transition: background-color var(--tr), transform var(--tr);
+}
+.tab-link:active > span:first-child {
+  background: color-mix(in srgb, var(--color-base) 26%, white);
+  transform: scale(0.94);
+}
+@media (prefers-reduced-motion: reduce) {
+  .hd-link > span,
+  .hd-cta,
+  .hd-profile,
+  .tab-link > span:first-child {
+    transition: none;
+  }
+  .hd-cta:active,
+  .tab-link:active > span:first-child {
+    transform: none;
+  }
+}

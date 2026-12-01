@@ -24,7 +24,7 @@ export function TabBar() {
       <Link
         to="/"
         aria-current={homeActive ? 'page' : undefined}
-        className="flex flex-col items-center justify-center gap-0.5 text-caption-min font-medium text-ink no-underline"
+        className="tab-link flex flex-col items-center justify-center gap-0.5 text-caption-min font-medium text-ink no-underline"
       >
         <span
           className={[
@@ -40,7 +40,7 @@ export function TabBar() {
       <Link
         to="/roadmap"
         aria-current={roadmapActive ? 'page' : undefined}
-        className="flex flex-col items-center justify-center gap-0.5 text-caption-min font-medium text-ink no-underline"
+        className="tab-link flex flex-col items-center justify-center gap-0.5 text-caption-min font-medium text-ink no-underline"
       >
         <span
           className={[
@@ -56,7 +56,7 @@ export function TabBar() {
       <Link
         to="/records"
         aria-current={reviewActive ? 'page' : undefined}
-        className="flex flex-col items-center justify-center gap-0.5 text-caption-min font-medium text-ink no-underline"
+        className="tab-link flex flex-col items-center justify-center gap-0.5 text-caption-min font-medium text-ink no-underline"
       >
         <span
           className={[
@@ -88,7 +88,7 @@ export function TabBar() {
       <Link
         to="/settings"
         aria-current={settingsActive ? 'page' : undefined}
-        className="flex flex-col items-center justify-center gap-0.5 text-caption-min font-medium text-ink no-underline"
+        className="tab-link flex flex-col items-center justify-center gap-0.5 text-caption-min font-medium text-ink no-underline"
       >
         <span
           className={[

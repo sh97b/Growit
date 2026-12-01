@@ -24,7 +24,7 @@ export function AccountMenu({ size = 40 }: { size?: number }) {
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
         style={{ width: size, height: size }}
-        className="flex items-center justify-center rounded-full border border-[color-mix(in_srgb,var(--color-base)_28%,white)] bg-[color-mix(in_srgb,var(--color-base)_9%,white)] t-sub font-semibold text-base-ink"
+        className="hd-profile flex items-center justify-center rounded-full border border-[color-mix(in_srgb,var(--color-base)_28%,white)] bg-[color-mix(in_srgb,var(--color-base)_9%,white)] t-sub font-semibold text-base-ink"
       >
         {initial}
       </button>
