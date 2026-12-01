@@ -264,6 +264,7 @@ public class StatsService {
 					Hobby hobby = hobbyById.get(entry.getKey());
 					return new GrowthResponse.ByHobby(entry.getKey(), hobby == null ? "" : hobby.getName(),
 							entry.getValue().size(), minutesOf(entry.getValue()), firstDates.get(entry.getKey()),
+							entry.getValue().stream().map(ActivityRecord::getRecordDate).max(LocalDate::compareTo).orElse(null),
 							hobby != null && hobby.isArchived());
 				})
 				.sorted(Comparator.comparingLong(GrowthResponse.ByHobby::records).reversed()

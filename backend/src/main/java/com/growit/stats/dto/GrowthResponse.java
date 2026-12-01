@@ -21,7 +21,7 @@ public record GrowthResponse(
 	}
 
 	public record ByHobby(Long hobbyId, String name, long records, long minutes, LocalDate firstDate,
-			boolean archived) {
+			LocalDate lastDate, boolean archived) {
 	}
 
 	public record Feelings(List<Bucket> buckets, List<ByFeeling> byFeeling, Totals totals) {
