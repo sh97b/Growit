@@ -1,5 +1,5 @@
 import { useSearchParams } from 'react-router-dom'
-import type { DateRangeValue, RangeValue } from '../components/FilterBar'
+import type { DateRangeValue, RangeValue } from '../lib/conditionSections'
 import { addDays, todayLocalDate } from '../lib/date'
 
 function startOfThisMonth(): string {

@@ -19,7 +19,7 @@ export function SearchField({ value, onChange, placeholder = '검색' }: { value
   }, [draft])
 
   return (
-    <div className="ui-field-wrap w-full lg:w-[clamp(10rem,19vw,22rem)] lg:max-w-full">
+    <div className="ui-field-wrap w-full">
       <SearchIcon width={16} height={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-3" />
       <input
         type="search"

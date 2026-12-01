@@ -7,17 +7,16 @@ import { AiViewCard } from '../components/AiViewCard'
 import { InfoTip } from '../components/InfoTip'
 import { CompareInsightZones, CompareInsights } from '../components/CompareInsights'
 import { Button } from '../components/Button'
-import { ChartIcon, ChevronRightIcon, ListIcon, SparkleIcon } from '../components/icons'
+import { BottomSheet } from '../components/BottomSheet'
+import { ConditionChips, ConditionFilter } from '../components/ConditionFilter'
+import { ChartIcon, ChevronRightIcon, ListIcon, MoreIcon, SparkleIcon } from '../components/icons'
 import { FloatingPanel } from '../components/FloatingPanel'
 import { Dialog } from '../components/Dialog'
-import { Dropdown } from '../components/Dropdown'
 import { FeedbackRow } from '../components/FeedbackRow'
 import { Loading } from '../components/Loading'
 import { Note } from '../components/Note'
 import { ReviewHeaderRow } from '../components/ReviewHeaderRow'
-import { ReviewTabs } from '../components/ReviewTabs'
 import { ReviewToolbar } from '../components/ReviewToolbar'
-import { Split } from '../components/PageLayout'
 import { RecordPairCards } from '../components/RecordPairCards'
 import { Tag } from '../components/Tag'
 import { useCurrentUser } from '../hooks/useCurrentUser'
@@ -64,14 +63,6 @@ function formatSlashDate(isoDate: string): string {
   return `${Number(month)}/${Number(day)}`
 }
 
-/** AI 해석 문장의 첫 문장만 잘라 접힌 상태의 미리보기로 쓴다. */
-function firstSentence(text: string | null): string {
-  if (!text) return ''
-  const idx = text.indexOf('. ')
-  if (idx === -1) return text
-  return text.slice(0, idx + 1)
-}
-
 export function ChangesPage() {
   const { data: currentUser, isLoading: userLoading } = useCurrentUser()
   const { data: activeHobbies, isLoading: hobbiesLoading } = useHobbies(false)
@@ -81,13 +72,13 @@ export function ChangesPage() {
   const [feedbackError, setFeedbackError] = useState<string | null>(null)
   const [metric, setMetric] = useState<Metric>('days')
   const [selectedWeekStart, setSelectedWeekStart] = useState<string | null>(null)
-  const [metricsOpen, setMetricsOpen] = useState(false)
   // 웹: 긴 내용(변화 해석 전체·주 요약·지표 해석)은 인라인으로 펼치지 않고 Dialog로 보여 준다.
   const [dialog, setDialog] = useState<null | 'interpretation' | 'week' | 'metrics'>(null)
   // 주별 흐름은 기본 화면에서 빼고, 웹은 떠 있는 작은 패널(열림·위치를 기억), 모바일은 아래에서 올라오는 시트로 보여 준다.
   // 웹의 떠 있는 패널은 한 번에 하나만 연다(주 요약·지표 해석·주별 흐름).
   const [panel, setPanel] = useState<null | 'week' | 'metrics' | 'flow'>(null)
   const [flowSheetOpen, setFlowSheetOpen] = useState(false)
+  const [moreOpen, setMoreOpen] = useState(false)
   const isDesktop = useIsDesktop()
   const queryClient = useQueryClient()
 
@@ -231,28 +222,6 @@ export function ChangesPage() {
       : basis && basis.pastIsOldest
         ? `${PERIODS.find((p) => p.value === compareTo)?.label ?? '이전'} 기록이 아직 없어서 가장 오래된 기록${basis.pastDate ? ` (${formatMonthDay(basis.pastDate)})` : ''}과 비교했어요`
         : ''
-
-  const toolbarRow = (
-    <ReviewToolbar
-      left={
-        <>
-          <Dropdown
-            aria-label="분야"
-            value={String(effectiveHobbyId ?? activeHobbies[0]?.id ?? '')}
-            options={hobbyOptions}
-            onChange={(value) => setHobbyId(Number(value))}
-          />
-          <Dropdown
-            aria-label="비교 기간"
-            value={compareTo}
-            options={periodOptions}
-            onChange={(value) => setCompareTo(value)}
-          />
-        </>
-      }
-      right=""
-    />
-  )
 
   const headerAction = usageQuery.data ? (
     <span className="text-caption-min text-ink-2">오늘 {usageQuery.data.remaining}회 남음</span>
@@ -461,68 +430,6 @@ export function ChangesPage() {
     </div>
   ) : null
 
-  const metricsInterpretation = (() => {
-    if (metricsQuery.isLoading || metricsQuery.isError || !metricsQuery.data || metricsQuery.data.locked) {
-      return (
-        <AiViewCard
-          label="지표 해석"
-          question="해석이 맞나요?"
-          isLoading={metricsQuery.isLoading}
-          isError={metricsQuery.isError}
-          error={metricsQuery.error}
-          data={metricsQuery.data}
-          onRetry={() => metricsQuery.refetch()}
-          onChange={(updated: AiViewResult) => queryClient.setQueryData(metricsKey, updated)}
-          lockedNote={`기록이 있는 주가 ${metricsQuery.data?.requiredWeeks ?? 2}주 모이면 해석이 열려요 (${metricsQuery.data?.currentWeeks ?? 0}/${metricsQuery.data?.requiredWeeks ?? 2})`}
-        />
-      )
-    }
-    if (metricsQuery.data.empty) {
-      return <Note variant="calm">이번 주는 쉬어 간 주예요.</Note>
-    }
-    // 지표 해석은 기본 접힘(지시문 3) — 1440×900 기준으로 스크롤이 없게 하기 위해서다.
-    if (!metricsOpen) {
-      return (
-        <button
-          type="button"
-          onClick={() => setMetricsOpen(true)}
-          className="flex w-full min-w-0 flex-col items-start gap-1 rounded-xl bg-surface p-4 text-left"
-        >
-          <span className="t-sub font-medium text-ink">지표 해석 보기 ▾</span>
-          <span className="w-full min-w-0 truncate t-sub text-ink-2">{firstSentence(metricsQuery.data.displayText)}</span>
-        </button>
-      )
-    }
-    return (
-      <div className="flex flex-col gap-2">
-        <button
-          type="button"
-          onClick={() => setMetricsOpen(false)}
-          className="inline-flex min-h-9 w-fit items-center t-sub font-medium text-ink-2"
-        >
-          지표 해석 접기 ▴
-        </button>
-        <AiViewCard
-          label="지표 해석"
-          question="해석이 맞나요?"
-          isLoading={metricsQuery.isLoading}
-          isError={metricsQuery.isError}
-          error={metricsQuery.error}
-          data={metricsQuery.data}
-          onRetry={() => metricsQuery.refetch()}
-          onChange={(updated: AiViewResult) => queryClient.setQueryData(metricsKey, updated)}
-        />
-      </div>
-    )
-  })()
-
-  // 모바일: 주 요약과 지표 해석은 비교 카드 아래에 두고, 주별 흐름 차트는 시트로 본다.
-  const mobileExtras = (
-    <div className="flex flex-col gap-4">
-      {selectedWeekSummary}
-      {metricsInterpretation}
-    </div>
-  )
 
   // ---- 웹(폭 1024 이상): 탭 줄·분야·기간·남은 횟수를 한 줄로 합치고, 두 열은 스크롤 없이 밀도로 맞춘다 ----
   const panelButton = (key: 'week' | 'metrics' | 'flow', label: string, icon: ReactNode) => (
@@ -540,26 +447,40 @@ export function ChangesPage() {
     </button>
   )
 
+  const conditionSection = {
+    key: 'hobby',
+    label: '분야',
+    options: hobbyOptions,
+    value: String(effectiveHobbyId ?? activeHobbies[0]?.id ?? ''),
+    onChange: (value: string) => setHobbyId(Number(value)),
+  }
+  const periodSection = {
+    key: 'compare',
+    label: '비교 기간',
+    options: periodOptions,
+    value: compareTo,
+    onChange: (value: string) => setCompareTo(value as CompareTo),
+  }
+  const conditionChips =
+    compareTo !== '1W'
+      ? [{ key: 'compare', label: `비교: ${PERIODS.find((p) => p.value === compareTo)?.label ?? ''}`, onRemove: () => setCompareTo('1W') }]
+      : []
+  const conditionNode = (
+    <ConditionFilter sections={[conditionSection, periodSection]} activeCount={conditionChips.length} onReset={() => setCompareTo('1W')} />
+  )
   const desktopHeader = (
-    <div className="flex flex-none items-center gap-3">
-      <h1 className="sr-only">나의 변화</h1>
-      <ReviewTabs />
-      <Dropdown
-        aria-label="분야"
-        value={String(effectiveHobbyId ?? activeHobbies[0]?.id ?? '')}
-        options={hobbyOptions}
-        onChange={(value) => setHobbyId(Number(value))}
-      />
-      <Dropdown aria-label="비교 기간" value={compareTo} options={periodOptions} onChange={(value) => setCompareTo(value)} />
-      <div className="ml-auto flex flex-none items-center gap-2">
-        {panelButton('week', '주 요약', <ListIcon width={16} height={16} />)}
-        {panelButton('metrics', '지표 해석', <SparkleIcon width={16} height={16} />)}
-        {panelButton('flow', '주별 흐름', <ChartIcon width={16} height={16} />)}
-        {usageQuery.data ? (
-          <span className="ml-1 whitespace-nowrap t-sub text-ink-2">오늘 {usageQuery.data.remaining}회 남음</span>
-        ) : null}
-      </div>
-    </div>
+    <ReviewToolbar
+      title="나의 변화"
+      condition={conditionNode}
+      aside={
+        <>
+          {panelButton('week', '주 요약', <ListIcon width={16} height={16} />)}
+          {panelButton('metrics', '지표 해석', <SparkleIcon width={16} height={16} />)}
+          {panelButton('flow', '주별 흐름', <ChartIcon width={16} height={16} />)}
+          {usageQuery.data ? <span className="ml-1 whitespace-nowrap t-sub text-ink-2">오늘 {usageQuery.data.remaining}회 남음</span> : null}
+        </>
+      }
+    />
   )
 
   const weekSummaryLine = selectedWeek
@@ -972,6 +893,7 @@ export function ChangesPage() {
     return (
       <div className="flex min-h-0 flex-1 flex-col gap-4">
         {desktopHeader}
+        <ConditionChips chips={conditionChips} />
         {/* 도구줄 아래는 2열 그리드: 왼쪽 38%(최소 360px) 이전·최근·숫자 카드, 오른쪽 62% 변화 해석 카드.
             그리드 높이는 뷰포트에서 정해지고(container-type:size) 해석 항목은 그 높이에 맞춰 항목 단위로만 줄어든다. */}
         <div className="ch-grid grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)] gap-4 overflow-hidden whitespace-normal break-words" style={{ gridTemplateColumns: 'minmax(360px, 38fr) minmax(0, 62fr)' }}>
@@ -983,32 +905,59 @@ export function ChangesPage() {
           <div className="flex min-h-0 min-w-0 flex-col">{interpretationWeb}</div>
         </div>
         {panelNode}
-        {dialogs}
+        {panel === 'week' || panel === 'metrics' ? (
+        <BottomSheet title={panel === 'week' ? '주 요약' : '지표 해석'} onClose={() => setPanel(null)}>
+          {panel === 'week' ? weekPanelBody : metricsPanelBody}
+        </BottomSheet>
+      ) : null}
+      {dialogs}
       </div>
     )
   }
 
   return (
     <div className="flex flex-col gap-4">
-      <ReviewHeaderRow
+      <ReviewToolbar
         title="나의 변화"
-        action={
-          <>
-            <button
-              type="button"
-              onClick={() => setFlowSheetOpen(true)}
-              aria-label="주별 흐름 열기"
-              className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-line-2 bg-white px-3 t-sub font-medium text-ink"
-            >
-              <ChartIcon width={16} height={16} />
-              주별 흐름
-            </button>
-            {headerAction}
-          </>
+        condition={conditionNode}
+        aside={
+          <button type="button" onClick={() => setMoreOpen(true)} aria-haspopup="dialog" className="ui-btn ui-btn--secondary">
+            <MoreIcon width={16} height={16} aria-hidden="true" />
+            더보기
+          </button>
         }
       />
-      {toolbarRow}
-      <Split main={comparison} side={mobileExtras} />
+      <ConditionChips chips={conditionChips} />
+      {comparison}
+      {moreOpen ? (
+        <BottomSheet title="더보기" onClose={() => setMoreOpen(false)}>
+          <div className="flex flex-col">
+            {headerAction ? <p className="pb-2 t-sub text-ink-2">{headerAction}</p> : null}
+            {(
+              [
+                ['week', '주 요약', <ListIcon key="w" width={16} height={16} />],
+                ['metrics', '지표 해석', <SparkleIcon key="m" width={16} height={16} />],
+                ['flow', '주별 흐름', <ChartIcon key="f" width={16} height={16} />],
+              ] as const
+            ).map(([key, label, icon]) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => {
+                  setMoreOpen(false)
+                  if (key === 'flow') setFlowSheetOpen(true)
+                  else setPanel(key)
+                }}
+                className="flex min-h-11 items-center gap-2 border-t border-line t-body text-ink first:border-t-0"
+              >
+                {icon}
+                {label}
+              </button>
+            ))}
+          </div>
+        </BottomSheet>
+      ) : null}
+      {dialogs}
       {flowSheetOpen ? (
         <FloatingPanel title="주별 흐름" storageKey="growit.changes.weeklyFlow" mobile onClose={() => setFlowSheetOpen(false)}>
           {flowBody(false)}

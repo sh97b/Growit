@@ -4,13 +4,15 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { ActivityHeatmap } from '../components/ActivityHeatmap'
 import { DotCompletionHost } from '../components/DotCompletionHost'
 import { HomeActivityCard } from '../components/HomeActivityCard'
-import { ActiveFilterChips, RecordsFilterBar } from '../components/RecordsFilterBar'
+import { ConditionChips, ConditionFilter } from '../components/ConditionFilter'
+import { RANGE_LABEL, hobbySection, rangeSection } from '../lib/conditionSections'
 import { RecordNextChip } from '../components/RecordNextChip'
 import { ListPane } from '../components/ListPane'
 import { RecordDetailView } from '../components/RecordDetailView'
 import { Loading } from '../components/Loading'
 import { Pagination } from '../components/Pagination'
 import { ReviewHeaderRow } from '../components/ReviewHeaderRow'
+import { ReviewToolbar } from '../components/ReviewToolbar'
 import { PlusIcon, XIcon } from '../components/icons'
 import { useFilterBarQuery, resolveDateRange } from '../hooks/useFilterBarQuery'
 import { useFitPageSize, useStablePageOnResize } from '../hooks/useFitPageSize'
@@ -207,18 +209,7 @@ export function RecordsPage() {
     )
   }
 
-  const filterBar = (
-    <RecordsFilterBar
-      search={{ value: filter.q, onChange: filter.setQ }}
-      hobby={{ value: filter.hobbyId, options: activeHobbies ?? [], onChange: filter.setHobbyId }}
-      range={{ value: filter.range, onChange: filter.setRange }}
-      nextState={{ value: filter.nextState, onChange: filter.setNextState }}
-      onReset={filter.reset}
-    />
-  )
-
   const hasAnyFilter = filter.hasActiveFilter || filter.nextState != null
-  const RANGE_LABEL: Record<string, string> = { '30D': '최근 30일', '90D': '최근 3개월', MONTH: '이번 달', CUSTOM: '직접 선택한 기간' }
   const NEXT_LABEL = { OPEN: '해 볼 일 남음', TRIED: '해 봤어요', HOLD: '보류' } as const
   const filterChips = [
     ...(filter.hobbyId != null ? [{ key: 'hobby', label: hobbyNameById.get(filter.hobbyId) ?? '분야', onRemove: () => filter.setHobbyId(null) }] : []),
@@ -227,13 +218,45 @@ export function RecordsPage() {
       : []),
     ...(filter.nextState ? [{ key: 'next', label: `제안: ${NEXT_LABEL[filter.nextState]}`, onRemove: () => filter.setNextState(null) }] : []),
   ]
-  const chipsRow = <ActiveFilterChips chips={filterChips} />
+  const NEXT_OPTIONS = [
+    { value: 'ALL', label: '전체' },
+    { value: 'OPEN', label: '해 볼 일 남음' },
+    { value: 'TRIED', label: '해 봤어요' },
+    { value: 'HOLD', label: '보류' },
+  ]
+  const toolbar = (
+    <ReviewToolbar
+      title="지난 기록"
+      search={{ value: filter.q, onChange: filter.setQ, placeholder: '기록 내용 검색' }}
+      condition={
+        <ConditionFilter
+          sections={[
+            hobbySection(filter.hobbyId, activeHobbies ?? [], filter.setHobbyId),
+            rangeSection(filter.range, filter.setRange),
+            {
+              key: 'next',
+              label: '제안 상태',
+              options: NEXT_OPTIONS,
+              value: filter.nextState ?? 'ALL',
+              onChange: (value) => filter.setNextState(value === 'ALL' ? null : (value as 'OPEN' | 'TRIED' | 'HOLD')),
+            },
+          ]}
+          activeCount={filterChips.length}
+          onReset={() => {
+            filter.setHobbyId(null)
+            filter.setRange({ range: 'ALL', from: '', to: '' })
+            filter.setNextState(null)
+          }}
+        />
+      }
+    />
+  )
+  const chipsRow = <ConditionChips chips={filterChips} />
 
   const main = (
     <>
       <MobileHeatmapCard hobbyId={filter.hobbyId} />
 
-      {isDesktop ? null : filterBar}
       {chipsRow}
 
       <ListPane
@@ -326,7 +349,7 @@ export function RecordsPage() {
 
   return (
     <div className="flex flex-col gap-4 lg:min-h-0 lg:flex-1">
-      <ReviewHeaderRow title="지난 기록" action={isDesktop ? filterBar : undefined} grow />
+      {toolbar}
       <div className="flex flex-col gap-5 lg:min-h-0 lg:flex-1 lg:flex-row lg:items-stretch lg:gap-6">
         <div className="flex min-w-0 flex-col gap-5 lg:h-full lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:overflow-x-hidden lg:overscroll-contain scrollbar-thin-fade">{main}</div>
         {isDesktop ? (

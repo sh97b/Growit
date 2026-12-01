@@ -3,12 +3,14 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ChevronRightIcon, XIcon } from '../components/icons'
 import { CoachResultView } from '../components/CoachResultView'
-import { FilterBar } from '../components/FilterBar'
+import { ConditionChips, ConditionFilter } from '../components/ConditionFilter'
+import { RANGE_LABEL, hobbySection, rangeSection } from '../lib/conditionSections'
 import { ListPane } from '../components/ListPane'
 import { Loading } from '../components/Loading'
 import { Note } from '../components/Note'
 import { Pagination } from '../components/Pagination'
 import { ReviewHeaderRow } from '../components/ReviewHeaderRow'
+import { ReviewToolbar } from '../components/ReviewToolbar'
 import { useCurrentUser } from '../hooks/useCurrentUser'
 import { useFilterBarQuery, resolveDateRange } from '../hooks/useFilterBarQuery'
 import { useFitPageSize, useStablePageOnResize } from '../hooks/useFitPageSize'
@@ -292,15 +294,31 @@ export function CoachPage() {
   const items = listQuery.data?.items ?? []
   const totalPages = Math.ceil((listQuery.data?.totalCount ?? 0) / pageSize)
 
-  const filterBar = (
-    <FilterBar
+  const conditionChips = [
+    ...(filter.hobbyId != null
+      ? [{ key: 'hobby', label: (activeHobbies ?? []).find((h) => h.id === filter.hobbyId)?.name ?? '분야', onRemove: () => filter.setHobbyId(null) }]
+      : []),
+    ...(filter.range.range !== 'ALL'
+      ? [{ key: 'range', label: RANGE_LABEL[filter.range.range] ?? '기간', onRemove: () => filter.setRange({ range: 'ALL', from: '', to: '' }) }]
+      : []),
+  ]
+  const toolbar = (
+    <ReviewToolbar
+      title="AI 회고"
       search={{ value: filter.q, onChange: filter.setQ, placeholder: '회고 내용 검색' }}
-      hobby={{ value: filter.hobbyId, options: activeHobbies ?? [], onChange: filter.setHobbyId }}
-      range={{ value: filter.range, onChange: filter.setRange }}
-      hasActiveFilter={filter.hasActiveFilter}
-      onReset={filter.reset}
+      condition={
+        <ConditionFilter
+          sections={[hobbySection(filter.hobbyId, activeHobbies ?? [], filter.setHobbyId), rangeSection(filter.range, filter.setRange)]}
+          activeCount={conditionChips.length}
+          onReset={() => {
+            filter.setHobbyId(null)
+            filter.setRange({ range: 'ALL', from: '', to: '' })
+          }}
+        />
+      }
     />
   )
+  const chipsRow = <ConditionChips chips={conditionChips} />
 
   // 목록 카드 머리줄 오른쪽에 "다음 회고" 진행(n/5)을 작게 둬서 목록이 세로로 최대한 길게 쓰이게 한다.
   const nextCoachRemaining = autoStatus?.newRecordsSinceLast
@@ -414,8 +432,8 @@ export function CoachPage() {
           </>
         ) : (
           <>
-            <ReviewHeaderRow title="AI 회고" />
-            {filterBar}
+            {toolbar}
+            {chipsRow}
             {listPanel}
           </>
         )}
@@ -437,7 +455,8 @@ export function CoachPage() {
 
   return (
     <div className="flex flex-col gap-4 lg:min-h-0 lg:flex-1">
-      <ReviewHeaderRow title="AI 회고" action={filterBar} />
+      {toolbar}
+      {chipsRow}
       <div
         className="grid min-h-0 flex-1 transition-[grid-template-columns,column-gap] duration-[220ms] ease-out motion-reduce:transition-none"
         style={{ gridTemplateColumns: detailOpen ? '5fr 7fr' : '1fr 0fr', columnGap: detailOpen ? '2rem' : '0rem' }}
