@@ -27,7 +27,7 @@ export function Dialog({
       ref={ref}
       aria-labelledby={labelledBy}
       onClose={onClose}
-      className="m-auto max-h-[90dvh] w-[min(92vw,34rem)] overflow-hidden rounded-2xl border-0 bg-paper p-0 text-ink shadow-xl backdrop:bg-black/40"
+      className="ui-dialog m-auto max-h-[90dvh] w-[min(92vw,34rem)] overflow-hidden p-0 text-ink backdrop:bg-black/40"
     >
       <div className="flex max-h-[90dvh] flex-col overflow-y-auto p-5 lg:p-6">{children}</div>
     </dialog>,

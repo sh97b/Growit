@@ -9,15 +9,16 @@ type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   block?: boolean
 }
 
+// 높이·모서리·글자는 .ui-btn이 정한다(index.css). size는 가로 여백만 다르다.
 const variantClasses: Record<Variant, string> = {
-  primary: 'bg-base text-white',
-  secondary: 'bg-white text-ink border border-line-2',
-  ghost: 'bg-transparent text-ink',
+  primary: 'ui-btn--primary',
+  secondary: 'ui-btn--secondary',
+  ghost: 'ui-btn--ghost',
 }
 
 const sizeClasses: Record<Size, string> = {
-  md: 'btn-min min-w-[4.5rem] px-5 text-body-min',
-  sm: 'btn-min min-w-[3.5rem] px-4 text-caption-min',
+  md: 'min-w-[4.5rem]',
+  sm: 'min-w-[3.5rem]',
 }
 
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
@@ -28,8 +29,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
     <button
       ref={ref}
       className={[
-        'inline-flex flex-none items-center justify-center gap-2 rounded-lg border border-transparent font-medium whitespace-nowrap',
-        'disabled:cursor-default disabled:border-transparent disabled:bg-line disabled:text-[#5F594F]',
+        'ui-btn',
         variantClasses[variant],
         sizeClasses[size],
         block ? 'w-full' : '',

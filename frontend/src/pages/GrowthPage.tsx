@@ -582,14 +582,14 @@ export function GrowthPage() {
 
   return (
     <div className="flex flex-col gap-3 lg:min-h-0 lg:flex-1">
-      <h1 className="text-page-title">성장</h1>
+      <h1 className="ui-page-title">성장</h1>
 
       <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between lg:gap-4">
         <div
           role="tablist"
           aria-label="성장 보기"
           onKeyDown={onTabKey}
-          className="scrollbar-none flex min-w-0 flex-none gap-2 overflow-x-auto"
+          className="ui-tabs scrollbar-none min-w-0 overflow-x-auto"
         >
           {TABS.map((item) => (
             <button
@@ -601,12 +601,7 @@ export function GrowthPage() {
               aria-controls="growth-panel"
               tabIndex={tab === item.key ? 0 : -1}
               onClick={() => setTab(item.key)}
-              className={[
-                'inline-flex h-11 flex-none items-center justify-center whitespace-nowrap rounded-full border px-4 t-sub lg:h-10',
-                tab === item.key
-                  ? 'border-[#A8CDB4] bg-[#EEF2E2] font-bold text-[#3F6B4F]'
-                  : 'border-line-2 bg-white font-medium text-ink-2',
-              ].join(' ')}
+              className="ui-tab"
             >
               {item.label}
             </button>

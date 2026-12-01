@@ -19,7 +19,7 @@ export function SearchField({ value, onChange, placeholder = '검색' }: { value
   }, [draft])
 
   return (
-    <div className="relative h-11 w-full flex-none lg:h-10 lg:w-[clamp(10rem,19vw,22rem)] lg:max-w-full">
+    <div className="ui-field-wrap w-full lg:w-[clamp(10rem,19vw,22rem)] lg:max-w-full">
       <SearchIcon width={16} height={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-3" />
       <input
         type="search"
@@ -27,7 +27,7 @@ export function SearchField({ value, onChange, placeholder = '검색' }: { value
         onChange={(event) => setDraft(event.target.value)}
         placeholder={placeholder}
         aria-label={placeholder}
-        className="h-11 w-full rounded-lg border border-line-2 bg-white pl-9 pr-9 t-sub text-ink placeholder:text-ink-3 lg:h-10"
+        className="ui-field w-full pl-9 pr-9 placeholder:text-ink-3"
       />
       {draft ? (
         <button

@@ -38,7 +38,7 @@ export function HomeActivityCard({
             {view === 'grass' ? (
               <HeatmapLegend />
             ) : null}
-            <div className="inline-flex flex-none rounded-lg border border-line-2 bg-white p-[0.125rem]" role="group" aria-label="활동 지도 보기 방식">
+            <div className="ui-seg" role="group" aria-label="활동 지도 보기 방식">
               {OPTIONS.map((option) => (
                 <button
                   key={option.value}
@@ -68,7 +68,7 @@ export function HomeActivityCard({
     return (
       <div className="flex h-[19rem] flex-col gap-3 overflow-hidden rounded-2xl bg-surface p-3">
         <div className="flex flex-none items-center justify-end gap-2">
-          <div className="inline-flex rounded-lg border border-line-2 bg-white p-[0.1875rem]" role="group" aria-label="활동 지도 보기 방식">
+          <div className="ui-seg" role="group" aria-label="활동 지도 보기 방식">
             {OPTIONS.map((option) => (
               <button
                 key={option.value}
@@ -97,7 +97,7 @@ export function HomeActivityCard({
   return (
     <div className="flex flex-col gap-3 rounded-2xl bg-surface p-5">
       <div className="flex items-center justify-end gap-2">
-        <div className="inline-flex rounded-lg border border-line-2 bg-white p-[0.1875rem]" role="group" aria-label="활동 지도 보기 방식">
+        <div className="ui-seg" role="group" aria-label="활동 지도 보기 방식">
           {OPTIONS.map((option) => (
             <button
               key={option.value}

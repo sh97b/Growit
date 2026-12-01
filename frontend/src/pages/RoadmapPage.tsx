@@ -289,7 +289,7 @@ export function RoadmapPage() {
         <h1 className="text-page-title">로드맵</h1>
         {selected ? (
           <div className="flex items-center gap-2">
-            <div className="inline-flex rounded-lg border border-line-2 bg-white p-[0.1875rem]" role="group" aria-label="로드맵 보기">
+            <div className="ui-seg" role="group" aria-label="로드맵 보기">
               {(
                 [
                   ['active', '진행 중'],

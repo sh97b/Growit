@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 
 export function Card({ children, className = '' }: { children: ReactNode; className?: string }) {
   return (
-    <div className={['rounded-xl border border-line bg-white p-6', className].filter(Boolean).join(' ')}>
+    <div className={['ui-card', className].filter(Boolean).join(' ')}>
       {children}
     </div>
   )

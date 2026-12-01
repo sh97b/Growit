@@ -147,7 +147,7 @@ export function RecordFormFields({
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 lg:gap-x-8 lg:gap-y-4">
           <div className="flex flex-col gap-2">
             <span className="t-sub font-medium">날짜</span>
-            <div className="inline-flex w-fit gap-0.5 rounded-lg border border-line-2 bg-white p-[0.1875rem]">
+            <div className="ui-seg">
               {(['today', 'yesterday', 'custom'] as DateMode[]).map((mode) => (
                 <button
                   key={mode}

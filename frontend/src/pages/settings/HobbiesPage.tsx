@@ -189,10 +189,8 @@ function HobbyRow({
 }
 
 function tabButtonClass(active: boolean): string {
-  return [
-    'inline-flex min-h-9 flex-1 items-center justify-center whitespace-nowrap rounded-md px-3 t-sub font-medium lg:flex-none',
-    active ? 'bg-ink text-white' : 'bg-transparent text-ink-2',
-  ].join(' ')
+  void active
+  return 'ui-tab flex-1 lg:flex-none'
 }
 
 /**
@@ -286,7 +284,7 @@ export function HobbiesPage() {
       <div
         role="tablist"
         aria-label="분야 목록"
-        className="flex flex-none gap-1 rounded-lg border border-line-2 bg-white p-1 lg:w-fit lg:self-start"
+        className="ui-tabs lg:w-fit lg:self-start"
       >
         <button
           type="button"

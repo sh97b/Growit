@@ -87,7 +87,7 @@ export function Dropdown<T extends string>({ value, options, onChange, extra, pi
         className={
           pill
             ? 'flex h-9 flex-none items-center gap-1 whitespace-nowrap rounded-full border border-line-2 bg-white px-3 t-sub font-medium text-ink'
-            : 'flex h-10 w-full min-h-11 items-center justify-between gap-1.5 whitespace-nowrap rounded-lg border border-line-2 bg-white px-3 t-sub font-medium text-ink lg:w-auto lg:min-h-10 lg:justify-start'
+            : 'ui-field flex w-full items-center justify-between gap-1.5 whitespace-nowrap font-medium lg:w-auto lg:justify-start'
         }
       >
         {triggerLabel ?? current?.label ?? '선택'}
@@ -98,7 +98,7 @@ export function Dropdown<T extends string>({ value, options, onChange, extra, pi
         <div
           ref={popoverRef}
           className={[
-            'absolute top-full z-20 mt-1.5 min-w-[9.5rem] rounded-lg border border-line-2 bg-white p-1.5 shadow-sm',
+            'ui-popover absolute top-full z-20 mt-1.5 min-w-[9.5rem] p-1.5',
             alignRight ? 'right-0' : 'left-0',
           ].join(' ')}
         >

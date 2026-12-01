@@ -576,7 +576,7 @@ export function ChangesPage() {
     <>
       <div className="flex flex-none items-center justify-between gap-3">
         <span className="t-sub text-ink-2">최근 {WEEK_COUNT}주</span>
-        <div className="inline-flex rounded-lg border border-line-2 bg-white p-[0.1875rem]" role="group" aria-label="지표">
+        <div className="ui-seg" role="group" aria-label="지표">
           {METRIC_TABS.map((tab) => (
             <button
               key={tab.value}

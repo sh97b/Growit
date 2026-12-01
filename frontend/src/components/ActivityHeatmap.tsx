@@ -431,7 +431,7 @@ export function ActivityHeatmap({ weeks: fixedWeeks, hobbyId, toggle = false, ho
     <div className={home ? 'flex h-full min-h-0 flex-col gap-2' : 'flex flex-col gap-2'}>
       {toggle ? (
         <div className="flex justify-end">
-          <div className="inline-flex rounded-lg border border-line-2 bg-white p-[0.1875rem]" role="group" aria-label="활동 지도 기간">
+          <div className="ui-seg" role="group" aria-label="활동 지도 기간">
             <button
               type="button"
               aria-pressed={range === 'half'}

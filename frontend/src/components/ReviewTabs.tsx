@@ -8,22 +8,12 @@ const TABS = [
 
 export function ReviewTabs() {
   return (
-    <div
-      className="flex w-full flex-none gap-0.5 rounded-lg border border-line-2 bg-white p-[0.1875rem] lg:w-fit lg:self-start"
-      role="group"
-      aria-label="돌아보기"
-    >
+    <div className="ui-tabs w-full lg:w-fit lg:self-center" role="group" aria-label="돌아보기">
       {TABS.map(({ to, label }) => (
         <NavLink
           key={to}
           to={to}
-          className={({ isActive }) =>
-            [
-              'flex min-h-10 flex-1 items-center justify-center whitespace-nowrap rounded-md px-3.5 t-sub font-medium no-underline',
-              'lg:min-h-[2.375rem] lg:flex-none',
-              isActive ? 'bg-ink text-white' : 'text-ink-2',
-            ].join(' ')
-          }
+          className="ui-tab flex-1 lg:flex-none"
         >
           {label}
         </NavLink>
