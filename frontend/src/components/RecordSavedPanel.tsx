@@ -77,7 +77,7 @@ export function RecordSavedPanel({
       <span className="flex h-8 w-8 flex-none items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--color-base)_12%,white)] text-base-ink">
         <CheckIcon width={18} height={18} />
       </span>
-      <h1 className="t-page">기록을 저장했어요</h1>
+      <h1 className="ui-page-title">기록을 저장했어요</h1>
       <span className="text-caption-min text-ink-2">
         {formatMonthDay(record.recordDate)} · {hobbyName}
       </span>

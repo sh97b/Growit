@@ -65,12 +65,15 @@ export function DotCollectionPage() {
 
   return (
     <div className="flex flex-col gap-5 lg:min-h-0 lg:flex-1">
-      <nav className="t-sub text-ink-2">
-        <Link to="/" className="inline-flex min-h-11 items-center gap-1 text-ink-2 no-underline">
-          <ChevronLeftIcon width={16} height={16} />홈
-        </Link>
-      </nav>
-      <PageHeader title="도감" subtitle="완성한 도트 그림이 모여 있어요" />
+      <PageHeader
+        title="도감"
+        subtitle="완성한 도트 그림이 모여 있어요"
+        action={
+          <Link to="/" className="inline-flex min-h-11 items-center gap-1 t-sub text-ink-2 no-underline">
+            <ChevronLeftIcon width={16} height={16} />홈
+          </Link>
+        }
+      />
 
       <div className="flex flex-col gap-5 lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:pr-2 scrollbar-thin-fade">
         {query.isLoading ? (

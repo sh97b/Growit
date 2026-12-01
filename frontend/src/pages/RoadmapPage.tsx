@@ -286,7 +286,7 @@ export function RoadmapPage() {
   return (
     <div className="flex flex-col gap-3 lg:min-h-0 lg:flex-1">
       <div className="flex flex-none flex-wrap items-center justify-between gap-x-3 gap-y-2">
-        <h1 className="text-page-title">로드맵</h1>
+        <h1 className="ui-page-title">로드맵</h1>
         {selected ? (
           <div className="flex items-center gap-2">
             <div className="ui-seg" role="group" aria-label="로드맵 보기">

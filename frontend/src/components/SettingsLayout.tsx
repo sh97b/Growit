@@ -76,7 +76,7 @@ export function SettingsLayout() {
       {/* Q1 3번: 모바일 하위 상세 화면은 큰 "설정" 제목 대신 작은 뒤로가기 링크만 두고,
           그 아래 각 화면(SettingsPage)이 자기 제목을 한 번만 그린다. 목록 화면은 그대로 큰 제목. */}
       {isMenuView ? (
-        <h1 className="text-page-title lg:hidden">설정</h1>
+        <h1 className="ui-page-title lg:hidden">설정</h1>
       ) : (
         <Link
           to="/settings"

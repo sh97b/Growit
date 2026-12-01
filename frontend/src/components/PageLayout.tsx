@@ -15,7 +15,7 @@ export function PageHeader({ title, subtitle, action }: PageHeaderProps) {
   return (
     <div className="flex flex-none items-start justify-between gap-4">
       <div className="flex flex-col gap-1">
-        <h1 className="text-page-title">{title}</h1>
+        <h1 className="ui-page-title">{title}</h1>
         {subtitle ? <p className="text-body-min text-ink-2">{subtitle}</p> : null}
       </div>
       {action ? <div className="flex flex-none items-center gap-2">{action}</div> : null}
@@ -87,7 +87,7 @@ export function SettingsPage({ title, description, children }: SettingsPageProps
         <span aria-hidden="true">›</span>
         <span>{title}</span>
       </nav>
-      <h1 className="flex-none text-page-title">{title}</h1>
+      <h1 className="ui-page-title flex-none">{title}</h1>
       {description ? <p className="flex-none text-body-min text-ink-2">{description}</p> : null}
       {children}
     </div>
