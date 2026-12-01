@@ -15,6 +15,10 @@ public interface RoadmapRepository extends JpaRepository<Roadmap, Long> {
 
 	Optional<Roadmap> findByIdAndUserId(Long id, Long userId);
 
+	List<Roadmap> findByUserId(Long userId);
+
+	List<Roadmap> findByUserIdAndHobbyId(Long userId, Long hobbyId);
+
 	Optional<Roadmap> findFirstByHobbyIdAndUserIdAndState(Long hobbyId, Long userId, RoadmapState state);
 
 	List<Roadmap> findByHobbyIdAndUserIdAndStateOrderByUpdatedAtDescIdDesc(Long hobbyId, Long userId,

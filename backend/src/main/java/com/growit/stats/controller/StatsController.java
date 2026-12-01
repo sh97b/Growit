@@ -4,6 +4,8 @@ import com.growit.auth.security.CurrentUserProvider;
 import com.growit.common.exception.ErrorResponse;
 import com.growit.stats.dto.ActivityMapEntry;
 import com.growit.stats.dto.GrowthResponse;
+import com.growit.stats.dto.GrowthTrendResponse;
+import com.growit.stats.service.GrowthTrendService;
 import com.growit.stats.dto.StatsSummaryResponse;
 import com.growit.stats.dto.WeekDetailResponse;
 import com.growit.stats.dto.WeekSummaryResponse;
@@ -28,10 +30,13 @@ import org.springframework.web.bind.annotation.RestController;
 public class StatsController {
 
 	private final StatsService statsService;
+	private final GrowthTrendService growthTrendService;
 	private final CurrentUserProvider currentUserProvider;
 
-	public StatsController(StatsService statsService, CurrentUserProvider currentUserProvider) {
+	public StatsController(StatsService statsService, GrowthTrendService growthTrendService,
+			CurrentUserProvider currentUserProvider) {
 		this.statsService = statsService;
+		this.growthTrendService = growthTrendService;
 		this.currentUserProvider = currentUserProvider;
 	}
 
@@ -81,6 +86,18 @@ public class StatsController {
 			@RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
 			@RequestParam(required = false) Long hobbyId) {
 		return statsService.growth(currentUserProvider.getCurrentUserId(), from, to, hobbyId);
+	}
+
+	/** weeks가 4~26 밖이면 400, hobbyId가 내 분야가 아니면 404. */
+	@Operation(summary = "성장 흐름 (주별 추이·마커·최근 4주 대 이전 4주 신호, AI 호출 없음)")
+	@ApiResponse(responseCode = "400", description = "weeks 범위 오류",
+			content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+	@ApiResponse(responseCode = "404", description = "내 활동 분야가 아님",
+			content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+	@GetMapping("/growth/trend")
+	public GrowthTrendResponse growthTrend(@RequestParam(required = false) Long hobbyId,
+			@RequestParam(required = false) Integer weeks) {
+		return growthTrendService.trend(currentUserProvider.getCurrentUserId(), hobbyId, weeks);
 	}
 
 	/** weekStart가 월요일이 아니면 VALIDATION_ERROR(400), hobbyId가 내 분야가 아니면 NOT_FOUND(404). */

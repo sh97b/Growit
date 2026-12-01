@@ -20,6 +20,12 @@ public interface AiResultRepository extends JpaRepository<AiResult, Long> {
 	List<AiResult> findByUserIdAndResultTypeAndHobbyIdOrderByCreatedAtDesc(Long userId, String resultType,
 			Long hobbyId, Pageable pageable);
 
+	List<AiResult> findByUserIdAndResultTypeAndCreatedAtGreaterThanEqual(Long userId, String resultType,
+			LocalDateTime from);
+
+	List<AiResult> findByUserIdAndResultTypeAndHobbyIdAndCreatedAtGreaterThanEqual(Long userId, String resultType,
+			Long hobbyId, LocalDateTime from);
+
 	long countByUserIdAndResultType(Long userId, String resultType);
 
 	long countByUserIdAndResultTypeAndHobbyId(Long userId, String resultType, Long hobbyId);

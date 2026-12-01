@@ -17,6 +17,8 @@ import com.growit.stats.dto.ActivityMapEntry;
 import com.growit.stats.dto.StatsSummaryResponse;
 import com.growit.stats.dto.WeekDetailResponse;
 import com.growit.stats.dto.WeekSummaryResponse;
+import com.growit.stats.dto.GrowthTrendResponse;
+import com.growit.stats.service.GrowthTrendService;
 import com.growit.stats.service.StatsService;
 import java.time.LocalDate;
 import java.util.List;
@@ -36,6 +38,9 @@ class StatsControllerTest {
 
 	@MockBean
 	private StatsService statsService;
+
+	@MockBean
+	private GrowthTrendService growthTrendService;
 
 	@MockBean
 	private CurrentUserProvider currentUserProvider;
@@ -134,5 +139,16 @@ class StatsControllerTest {
 		mockMvc.perform(get("/api/stats/weeks/2026-11-03"))
 				.andExpect(status().isBadRequest())
 				.andExpect(jsonPath("$.code", is("VALIDATION_ERROR")));
+	}
+
+	@Test
+	void growthTrend_returnsOk() throws Exception {
+		given(currentUserProvider.getCurrentUserId()).willReturn(1L);
+		given(growthTrendService.trend(1L, null, 8)).willReturn(new GrowthTrendResponse(List.of(), List.of(),
+				new GrowthTrendResponse.Signals(null, null, false)));
+
+		mockMvc.perform(get("/api/stats/growth/trend").param("weeks", "8"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.signals.enoughData", is(false)));
 	}
 }
