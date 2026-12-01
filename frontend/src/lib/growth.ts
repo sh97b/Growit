@@ -20,6 +20,7 @@ export type Growth = {
     records: number
     minutes: number
     firstDate: string | null
+    lastDate: string | null
     archived: boolean
   }[]
   /** 월~일 순서, 기록 수. */

@@ -332,7 +332,7 @@ export type TableData = {
 }
 
 /** 차트와 같은 숫자를 표로. 넘칠 때만 이 영역 안에서 얇게 스크롤하고, 머리글은 위에 붙는다. */
-function DataTable({ caption, data }: { caption: string; data: TableData }) {
+export function DataTable({ caption, data }: { caption: string; data: TableData }) {
   return (
     <div
       className="scrollbar-thin-fade min-h-0 w-full overflow-auto overscroll-contain lg:flex-1"
@@ -415,25 +415,20 @@ export function ChartCard({
   return (
     <section
       aria-label={title}
-      className="flex min-w-0 flex-col gap-2 rounded-xl border border-line bg-white p-4 lg:min-h-0 lg:p-5"
+      className="ui-card flex min-w-0 flex-col gap-2 lg:min-h-0"
     >
       <div className="flex flex-none items-center justify-between gap-2">
         <h2 className="t-section min-w-0 truncate">{title}</h2>
         <div className="flex flex-none items-center gap-2">
         {headerExtra}
         {table ? (
-          <div role="radiogroup" aria-label={`${title} 보기 방식`} className="flex flex-none gap-0.5 rounded-lg border border-line-2 bg-white p-0.5">
+          <div role="group" aria-label={`${title} 보기 방식`} className="ui-seg">
             {(['chart', 'table'] as const).map((key) => (
               <button
                 key={key}
                 type="button"
-                role="radio"
-                aria-checked={view === key}
+                aria-pressed={view === key}
                 onClick={() => setView(key)}
-                className={[
-                  'inline-flex min-h-11 items-center justify-center rounded-md px-3 text-caption-min font-medium lg:min-h-8',
-                  view === key ? 'bg-ink text-white' : 'text-ink-2',
-                ].join(' ')}
               >
                 {key === 'chart' ? '그래프' : '표'}
               </button>

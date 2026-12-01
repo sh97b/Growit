@@ -1,14 +1,17 @@
 import { useMemo, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { BarChart, ChartCard, HBarChart, Legend, Swatch, type BarItem } from '../components/GrowthCharts'
+import { ChangeSignals } from '../components/ChangeSignals'
+import { FeelingAreaChart } from '../components/FeelingAreaChart'
+import { BarChart, ChartCard, DataTable, HBarChart, Legend, Swatch, type BarItem } from '../components/GrowthCharts'
+import { MarkerLegend, TrendLineChart } from '../components/TrendLineChart'
 import { Dropdown } from '../components/Dropdown'
 import { Loading } from '../components/Loading'
 import { Note } from '../components/Note'
 import { useGrowth } from '../hooks/useGrowth'
+import { useGrowthTrend } from '../hooks/useGrowthTrend'
 import { useHobbies } from '../hooks/useHobbies'
-import { useIsDesktop, useMediaQuery } from '../hooks/useIsDesktop'
 import { CHART_COLORS } from '../lib/chartColors'
-import { countAxis, currentWeekStart, dayTicks, minutesAxis, trimWeeks, weekTicks } from '../lib/chartAxis'
+import { countAxis, currentWeekStart } from '../lib/chartAxis'
 import { formatDurationMinutes, formatMonthDay, formatYearMonthDay } from '../lib/date'
 import {
   PERIOD_OPTIONS,
@@ -19,15 +22,30 @@ import {
   type GrowthFilter,
   type GrowthPeriod,
 } from '../lib/growth'
+import {
+  METRIC_LABEL,
+  MARKER_LABEL,
+  goodRatioOf,
+  markersOfWeek,
+  metricText,
+  metricValue,
+  percentText,
+  weeksForPeriod,
+  type GrowthTrend,
+  type TrendMetric,
+  type TrendMarkerType,
+} from '../lib/growthTrend'
 
-type TabKey = 'overview' | 'hobby' | 'feeling' | 'rhythm'
+type TabKey = 'flow' | 'hobby' | 'feeling' | 'rhythm'
 
 const TABS: { key: TabKey; label: string }[] = [
-  { key: 'overview', label: '한눈에' },
+  { key: 'flow', label: '성장 흐름' },
   { key: 'hobby', label: '분야별' },
   { key: 'feeling', label: '감정' },
   { key: 'rhythm', label: '요일·주제' },
 ]
+
+const METRICS: TrendMetric[] = ['days', 'minutes', 'goodRatio']
 
 const WEEKDAY_LABELS = ['월', '화', '수', '목', '금', '토', '일']
 
@@ -41,214 +59,113 @@ const HARD_LABEL = '힘들어요'
 const DIRECTION_LABEL = { GOOD: GOOD_LABEL, NEUTRAL: NEUTRAL_LABEL, HARD: HARD_LABEL } as const
 const DIRECTION_COLOR = { GOOD: CHART_COLORS.good, NEUTRAL: CHART_COLORS.neutral, HARD: CHART_COLORS.hard } as const
 
-const MAX_HOBBY_ROWS = 8
 const MAX_TOPICS = 6
 const MIN_TOPICS = 3
-
-const REST_NOTE = '쉬어 간 주도 흐름이에요'
-
-/** 뷰포트 높이가 이보다 낮으면 요약 카드를 한 줄로 줄인다. */
-const COMPACT_MAX_HEIGHT = 759
+const SPARK_WEEKS = 12
 
 function weekLabel(isoDate: string): string {
   return `${formatMonthDay(isoDate)} 주`
 }
 
 function TooFew() {
-  return <p className="py-6 text-body-min text-ink-2">기록이 조금 더 쌓이면 보여 드릴게요</p>
-}
-
-function Tile({ label, value, compact }: { label: string; value: string; compact: boolean }) {
-  return (
-    <div
-      className={[
-        'flex min-w-0 rounded-xl border border-line bg-white px-3',
-        compact ? 'items-baseline gap-2 py-1.5' : 'flex-col gap-0.5 py-2',
-      ].join(' ')}
-    >
-      <span className="flex-none text-caption-min text-ink-2">{label}</span>
-      <span className="truncate t-section">{value}</span>
-    </div>
-  )
+  return <p className="py-6 t-body text-ink-2">기록이 조금 더 쌓이면 보여 드릴게요</p>
 }
 
 /** 웹: 한 화면(페이지 스크롤 없음)에 카드들을 나란히 두고, 카드 높이는 남는 공간으로 정한다. */
-function Panel({ children, columns = 2 }: { children: ReactNode; columns?: 2 | 3 }) {
-  return (
-    <div
-      className={[
-        'grid gap-4 lg:min-h-0 lg:flex-1 lg:grid-rows-[minmax(0,1fr)]',
-        columns === 3 ? 'lg:grid-cols-3' : 'lg:grid-cols-2',
-      ].join(' ')}
-    >
-      {children}
-    </div>
-  )
+function Panel({ children }: { children: ReactNode }) {
+  return <div className="grid gap-4 lg:min-h-0 lg:flex-1 lg:grid-cols-2 lg:grid-rows-[minmax(0,1fr)]">{children}</div>
 }
 
-function OverviewTab({ growth, minSlot, compact }: { growth: Growth; minSlot: number; compact: boolean }) {
-  const enough = growth.summary.records >= MIN_RECORDS_FOR_CHARTS
-  const weeks = useMemo(() => trimWeeks(growth.weekly), [growth.weekly])
-  const thisWeek = currentWeekStart()
-  const hasCurrent = weeks.length > 0 && weeks[weeks.length - 1].start === thisWeek
-  const ticks = weekTicks(
-    weeks.map((week) => week.start),
-    hasCurrent,
-  )
-  const tooltipOf = (week: (typeof weeks)[number]) =>
-    `${weekLabel(week.start)} · ${week.days}일 · ${formatDurationMinutes(week.minutes)}${week.start === thisWeek ? ' · 이번 주' : ''}`
+function FlowTab({ trend, growth }: { trend: GrowthTrend; growth: Growth | undefined }) {
+  const [metric, setMetric] = useState<TrendMetric>('days')
+  const [tableView, setTableView] = useState(false)
+  const currentWeek = currentWeekStart()
+  const weeks = trend.weeks
+  const hasCurrent = weeks.some((week) => week.start === currentWeek)
+  const markerTypes = useMemo(() => [...new Set(trend.markers.map((marker) => marker.type))] as TrendMarkerType[], [trend.markers])
 
-  const dayItems: BarItem[] = weeks.map((week, index) => ({
-    id: week.start,
-    tick: ticks[index],
-    parts: [{ value: week.days, color: CHART_COLORS.base }],
-    valueText: String(week.days),
-    tooltip: tooltipOf(week),
-    current: week.start === thisWeek,
-  }))
-  const timeItems: BarItem[] = weeks.map((week, index) => ({
-    id: week.start,
-    tick: ticks[index],
-    parts: [{ value: week.minutes, color: CHART_COLORS.time }],
-    valueText: formatDurationMinutes(week.minutes),
-    tooltip: tooltipOf(week),
-    current: week.start === thisWeek,
-  }))
-  const timeAxis = minutesAxis(Math.max(0, ...weeks.map((week) => week.minutes)))
+  const last = weeks[weeks.length - 1]
+  const ariaLabel = last
+    ? `${METRIC_LABEL[metric]} 주별 꺾은선 그래프, ${weeks.length}주. 이번 주는 ${metricText(metricValue(last, metric), metric)}`
+    : `${METRIC_LABEL[metric]} 주별 꺾은선 그래프`
 
-  const caption = (
-    <>
-      <p className="text-caption-min text-ink-2">{REST_NOTE}</p>
-      {hasCurrent ? (
-        <Legend items={[{ label: '이번 주(아직 진행 중이라 연하게 표시해요)', color: CHART_COLORS.base, faded: true }]} />
-      ) : null}
-    </>
-  )
+  const tableData = {
+    headers: ['주', '기록한 날', '쌓인 시간', '좋은 감정 비율', '표시'],
+    numeric: [1, 2, 3],
+    rows: weeks.map((week) => [
+      weekLabel(week.start),
+      `${week.days}일`,
+      formatDurationMinutes(week.minutes),
+      percentText(goodRatioOf(week)),
+      [...new Set(markersOfWeek(trend.markers, week.start).map((marker) => MARKER_LABEL[marker.type]))].join(', ') || '-',
+    ]),
+  }
 
   return (
-    <div className="flex flex-col gap-3 lg:min-h-0 lg:flex-1 lg:gap-3">
-      <div className={['grid flex-none grid-cols-2 gap-2 lg:grid-cols-4 lg:gap-3'].join(' ')}>
-        <Tile compact={compact} label="기록한 날" value={`${growth.summary.recordedDays}일`} />
-        <Tile compact={compact} label="기록" value={`${growth.summary.records}개`} />
-        <Tile compact={compact} label="쌓인 시간" value={formatDurationMinutes(growth.summary.minutes)} />
-        <Tile
-          compact={compact}
-          label="첫 기록일"
-          value={growth.summary.firstRecordDate ? formatYearMonthDay(growth.summary.firstRecordDate) : '아직 없어요'}
-        />
+    <div className="grid gap-4 lg:min-h-0 lg:flex-1 lg:grid-cols-[62fr_38fr] lg:grid-rows-[minmax(0,1fr)]">
+      <section aria-label="주별 흐름" className="ui-card flex min-w-0 flex-col gap-3 lg:min-h-0">
+        <div className="flex flex-none flex-wrap items-center justify-between gap-2">
+          <h2 className="t-section">주별 흐름</h2>
+          <div role="group" aria-label="보는 기준" className="ui-seg">
+            {METRICS.map((key) => (
+              <button key={key} type="button" aria-pressed={metric === key} onClick={() => setMetric(key)}>
+                {METRIC_LABEL[key]}
+              </button>
+            ))}
+          </div>
+        </div>
+        {tableView ? (
+          <div className="flex h-64 min-h-0 flex-col lg:h-auto lg:flex-1">
+            <DataTable caption="주별 흐름" data={tableData} />
+          </div>
+        ) : (
+          <TrendLineChart weeks={weeks} markers={trend.markers} metric={metric} currentWeek={currentWeek} ariaLabel={ariaLabel} />
+        )}
+        <div className="flex flex-none flex-wrap items-center justify-between gap-x-4 gap-y-1">
+          <MarkerLegend types={markerTypes} showCurrent={hasCurrent && !tableView} />
+          <button type="button" aria-pressed={tableView} onClick={() => setTableView((prev) => !prev)} className="ui-btn ui-btn--ghost">
+            {tableView ? '그래프로 보기' : '표로 보기'}
+          </button>
+        </div>
+      </section>
+      <div className="flex min-h-0 min-w-0 flex-col">
+        <ChangeSignals trend={trend} summary={growth?.summary} />
       </div>
-      <Panel>
-        <ChartCard
-          title="주별 기록한 날"
-          caption={enough ? caption : undefined}
-          table={
-            enough
-              ? {
-                  headers: ['주', '기록한 날'],
-                  numeric: [1],
-                  rows: weeks.map((week) => [weekLabel(week.start), `${week.days}일`]),
-                }
-              : undefined
-          }
-          chart={
-            enough ? (
-              <BarChart
-                items={dayItems}
-                yMax={7}
-                yTicks={[0, 7]}
-                formatTick={(value) => `${value}일`}
-                minSlot={minSlot}
-                ariaLabel={`주별 기록한 날 막대 그래프, ${weeks.length}주`}
-              />
-            ) : (
-              <TooFew />
-            )
-          }
-        />
-        <ChartCard
-          title="주별 쌓인 시간"
-          caption={enough ? caption : undefined}
-          table={
-            enough
-              ? {
-                  headers: ['주', '쌓인 시간'],
-                  numeric: [1],
-                  rows: weeks.map((week) => [weekLabel(week.start), formatDurationMinutes(week.minutes)]),
-                }
-              : undefined
-          }
-          chart={
-            enough ? (
-              <BarChart
-                items={timeItems}
-                yMax={timeAxis.yMax}
-                yTicks={timeAxis.ticks}
-                formatTick={formatDurationMinutes}
-                minSlot={minSlot}
-                ariaLabel={`주별 쌓인 시간 막대 그래프, ${weeks.length}주`}
-              />
-            ) : (
-              <TooFew />
-            )
-          }
-        />
-      </Panel>
-      <Link
-        to="/changes"
-        className="inline-flex min-h-11 w-fit flex-none items-center rounded-full px-2 -mx-2 t-sub font-medium text-base-ink no-underline hover:bg-[color-mix(in_srgb,var(--color-base)_10%,transparent)] focus-visible:bg-[color-mix(in_srgb,var(--color-base)_10%,transparent)] lg:min-h-8"
-      >
-        변화 지표 자세히 보기
-      </Link>
     </div>
   )
 }
 
-function firstDateLabel(isoDate: string | null): string {
-  if (!isoDate) return ''
-  const sameYear = isoDate.slice(0, 4) === String(new Date().getFullYear())
-  return `첫 기록 ${sameYear ? formatMonthDay(isoDate) : formatYearMonthDay(isoDate)}`
+function Spark({ hobbyId }: { hobbyId: number }) {
+  const { data } = useGrowthTrend(hobbyId, SPARK_WEEKS)
+  const width = 120
+  const height = 32
+  if (!data || data.weeks.length < 2) return <span className="block h-8 w-[120px]" aria-hidden="true" />
+  const max = Math.max(1, ...data.weeks.map((week) => week.days))
+  const points = data.weeks.map((week, index) => [
+    3 + (index * (width - 6)) / (data.weeks.length - 1),
+    height - 3 - (week.days / max) * (height - 6),
+  ])
+  const line = points.map(([x, y], index) => `${index === 0 ? 'M' : 'L'}${x.toFixed(1)} ${y.toFixed(1)}`).join(' ')
+  return (
+    <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} aria-hidden="true" className="block flex-none">
+      <path d={`${line} L${width - 3} ${height - 3} L3 ${height - 3} Z`} fill="var(--bar-count)" opacity="0.35" />
+      <path d={line} fill="none" stroke="var(--bar-count-edge)" strokeWidth="1.8" strokeLinejoin="round" />
+      <circle cx={points[points.length - 1][0]} cy={points[points.length - 1][1]} r="2.6" fill="var(--bar-count-edge)" />
+    </svg>
+  )
 }
 
-type HobbyMetric = 'records' | 'minutes'
-
-function HobbyTab({ growth }: { growth: Growth }) {
+function HobbyTab({ growth, onPick }: { growth: Growth; onPick: (hobbyId: number) => void }) {
   const enough = growth.summary.records >= MIN_RECORDS_FOR_CHARTS
-  const [metric, setMetric] = useState<HobbyMetric>('records')
   const hobbyName = (name: string, archived: boolean) => (archived ? `${name} (보관)` : name)
 
-  // 기록 0개 분야는 뺀다. 선택한 기준으로 내림차순, 같으면 다른 기준으로.
-  const sorted = useMemo(() => {
-    const other: HobbyMetric = metric === 'records' ? 'minutes' : 'records'
-    return growth.byHobby
-      .filter((hobby) => hobby.records > 0)
-      .sort((a, b) => b[metric] - a[metric] || b[other] - a[other])
-  }, [growth.byHobby, metric])
-  const shown = sorted.slice(0, MAX_HOBBY_ROWS)
-  const max = Math.max(1, ...shown.map((hobby) => hobby[metric]))
-
-  const toggle = (
-    <div role="radiogroup" aria-label="분야별 기준" className="flex gap-0.5 rounded-lg border border-line-2 bg-white p-0.5">
-      {(
-        [
-          ['records', '기록 수'],
-          ['minutes', '쌓인 시간'],
-        ] as const
-      ).map(([key, label]) => (
-        <button
-          key={key}
-          type="button"
-          role="radio"
-          aria-checked={metric === key}
-          onClick={() => setMetric(key)}
-          className={[
-            'inline-flex min-h-11 items-center justify-center whitespace-nowrap rounded-md px-3 text-caption-min font-medium lg:min-h-8',
-            metric === key ? 'bg-ink text-white' : 'text-ink-2',
-          ].join(' ')}
-        >
-          {label}
-        </button>
-      ))}
-    </div>
+  // 기록 0개 분야는 뺀다. 가장 최근에 기록한 분야부터.
+  const sorted = useMemo(
+    () =>
+      growth.byHobby
+        .filter((hobby) => hobby.records > 0)
+        .sort((a, b) => (b.lastDate ?? '').localeCompare(a.lastDate ?? '') || b.records - a.records),
+    [growth.byHobby],
   )
 
   return (
@@ -256,59 +173,50 @@ function HobbyTab({ growth }: { growth: Growth }) {
       <ChartCard
         title="분야별 기록"
         scrollBody
-        headerExtra={toggle}
         table={
           enough
             ? {
-                headers: ['분야', '기록', '쌓인 시간', '첫 기록일'],
+                headers: ['분야', '기록', '쌓인 시간', '마지막 기록일'],
                 numeric: [1, 2],
                 rows: sorted.map((hobby) => [
                   hobbyName(hobby.name, hobby.archived),
                   `${hobby.records}개`,
                   formatDurationMinutes(hobby.minutes),
-                  hobby.firstDate ? formatYearMonthDay(hobby.firstDate) : '-',
+                  hobby.lastDate ? formatYearMonthDay(hobby.lastDate) : '-',
                 ]),
               }
             : undefined
         }
-        caption={
-          enough && sorted.length > MAX_HOBBY_ROWS ? (
-            <p className="text-caption-min text-ink-2">나머지는 표로 볼 수 있어요</p>
-          ) : undefined
-        }
+        caption={enough ? <p className="t-cap text-ink-2">분야를 누르면 그 분야의 성장 흐름을 볼 수 있어요</p> : undefined}
         chart={
           enough ? (
-            <ul className="flex flex-col gap-3" aria-label={metric === 'records' ? '분야별 기록 수' : '분야별 쌓인 시간'}>
-              {shown.map((hobby) => (
-                // 분야명·값 열을 고정 폭으로 둬서 모든 행의 트랙 시작·끝이 세로로 맞는다.
-                <li
-                  key={hobby.hobbyId}
-                  className={[
-                    'grid grid-cols-[6.5rem_minmax(0,1fr)_7.5rem] items-center gap-x-3 lg:grid-cols-[8.5rem_minmax(0,1fr)_9.5rem]',
-                    hobby.archived ? 'opacity-60' : '',
-                  ].join(' ')}
-                >
-                  <div className="min-w-0">
-                    <p className="truncate t-sub text-ink" title={hobby.name}>
-                      {hobbyName(hobby.name, hobby.archived)}
-                    </p>
-                    {hobby.firstDate ? (
-                      <p className="truncate t-cap text-ink-2">{firstDateLabel(hobby.firstDate)}</p>
-                    ) : null}
-                  </div>
-                  <span className="block h-3 overflow-hidden rounded-full bg-[var(--track)]" aria-hidden="true">
-                    <span
-                      className="block h-3 rounded-full"
-                      style={{
-                        width: `${hobby[metric] > 0 ? Math.max(4, (hobby[metric] / max) * 100) : 0}%`,
-                        background: metric === 'records' ? CHART_COLORS.base : CHART_COLORS.time,
-                        visibility: hobby[metric] > 0 ? 'visible' : 'hidden',
-                      }}
-                    />
-                  </span>
-                  <span className="text-right t-sub tabular-nums text-ink">
-                    {hobby.records}개 · {formatDurationMinutes(hobby.minutes)}
-                  </span>
+            <ul className="flex flex-col gap-2" aria-label="분야별 기록">
+              {sorted.map((hobby) => (
+                <li key={hobby.hobbyId}>
+                  <button
+                    type="button"
+                    onClick={() => onPick(hobby.hobbyId)}
+                    className={[
+                      'ui-card flex min-h-11 w-full items-center justify-between gap-x-4 gap-y-1 !p-3 text-left',
+                      'max-lg:flex-wrap',
+                      hobby.archived ? 'opacity-60' : '',
+                    ].join(' ')}
+                  >
+                    <span className="min-w-0 flex-1 basis-40">
+                      <span className="block truncate t-key text-ink" title={hobby.name}>
+                        {hobbyName(hobby.name, hobby.archived)}
+                      </span>
+                      <span className="block truncate t-sub text-ink-2">
+                        기록 {hobby.records}개 · {formatDurationMinutes(hobby.minutes)}
+                      </span>
+                    </span>
+                    <span className="flex flex-none items-center gap-4">
+                      <Spark hobbyId={hobby.hobbyId} />
+                      <span className="w-28 flex-none text-right t-sub text-ink-2">
+                        {hobby.lastDate ? `마지막 ${formatMonthDay(hobby.lastDate)}` : ''}
+                      </span>
+                    </span>
+                  </button>
                 </li>
               ))}
             </ul>
@@ -321,43 +229,17 @@ function HobbyTab({ growth }: { growth: Growth }) {
   )
 }
 
-function FeelingTab({ growth, minSlot }: { growth: Growth; minSlot: number }) {
+function FeelingTab({ growth, trend }: { growth: Growth; trend: GrowthTrend }) {
   const enough = growth.summary.records >= MIN_RECORDS_FOR_CHARTS
-  const { buckets, byFeeling, totals } = growth.feelings
+  const { byFeeling, totals } = growth.feelings
   const counted = totals.good + totals.neutral + totals.hard
-  const daily = buckets.length > 0 && buckets[0].start === buckets[0].end
-  const thisWeek = currentWeekStart()
-  const hasCurrent = !daily && buckets.length > 0 && buckets[buckets.length - 1].start === thisWeek
-  const ticks = daily
-    ? dayTicks(buckets.map((bucket) => bucket.start))
-    : weekTicks(
-        buckets.map((bucket) => bucket.start),
-        hasCurrent,
-      )
-  const items: BarItem[] = buckets.map((bucket, index) => ({
-    id: bucket.start,
-    tick: ticks[index],
-    parts: [
-      { value: bucket.good, color: CHART_COLORS.good },
-      { value: bucket.neutral, color: CHART_COLORS.neutral },
-      { value: bucket.hard, color: CHART_COLORS.hard },
-    ],
-    valueText: String(bucket.good + bucket.neutral + bucket.hard),
-    tooltip: `${daily ? formatMonthDay(bucket.start) : weekLabel(bucket.start)} · ${GOOD_LABEL} ${bucket.good} · ${NEUTRAL_LABEL} ${bucket.neutral} · ${HARD_LABEL} ${bucket.hard}${!daily && bucket.start === thisWeek ? ' · 이번 주' : ''}`,
-    tooltipTitle: `${daily ? formatMonthDay(bucket.start) : weekLabel(bucket.start)}${!daily && bucket.start === thisWeek ? ' · 이번 주' : ''}`,
-    tooltipRows: [
-      { label: GOOD_LABEL, value: bucket.good, color: CHART_COLORS.good },
-      { label: NEUTRAL_LABEL, value: bucket.neutral, color: CHART_COLORS.neutral },
-      { label: HARD_LABEL, value: bucket.hard, color: CHART_COLORS.hard },
-    ],
-    current: !daily && bucket.start === thisWeek,
-  }))
-  const axis = countAxis(Math.max(0, ...buckets.map((bucket) => bucket.good + bucket.neutral + bucket.hard)))
+  const currentWeek = currentWeekStart()
+  const weeks = trend.weeks
 
   return (
     <div className="grid gap-4 lg:min-h-0 lg:flex-1 lg:grid-rows-[minmax(0,1fr)]">
       <ChartCard
-        title={daily ? '날짜별 감정' : '주별 감정'}
+        title="주별 감정"
         intro={
           enough ? (
             <p className="t-sub">
@@ -370,15 +252,15 @@ function FeelingTab({ growth, minSlot }: { growth: Growth; minSlot: number }) {
         table={
           enough
             ? {
-                headers: [daily ? '날짜' : '주', GOOD_LABEL, NEUTRAL_LABEL, HARD_LABEL, '고르지 않음'],
+                headers: ['주', GOOD_LABEL, NEUTRAL_LABEL, HARD_LABEL, '고르지 않음'],
                 numeric: [1, 2, 3, 4],
                 headerDots: { 1: CHART_COLORS.good, 2: CHART_COLORS.neutral, 3: CHART_COLORS.hard },
-                rows: buckets.map((bucket) => [
-                  daily ? formatMonthDay(bucket.start) : weekLabel(bucket.start),
-                  String(bucket.good),
-                  String(bucket.neutral),
-                  String(bucket.hard),
-                  String(bucket.none),
+                rows: weeks.map((week) => [
+                  weekLabel(week.start),
+                  String(week.good),
+                  String(week.neutral),
+                  String(week.hard),
+                  String(week.none),
                 ]),
               }
             : undefined
@@ -398,7 +280,7 @@ function FeelingTab({ growth, minSlot }: { growth: Growth; minSlot: number }) {
                   {byFeeling.map((feeling) => (
                     <li
                       key={`${feeling.builtIn}-${feeling.label}`}
-                      className="inline-flex min-h-8 items-center gap-1.5 rounded-full border border-line-2 bg-white px-3 t-sub"
+                      className="ui-chip border border-line-2 bg-white text-ink"
                     >
                       <Swatch fill={DIRECTION_COLOR[feeling.direction]} />
                       {feeling.label}
@@ -416,13 +298,10 @@ function FeelingTab({ growth, minSlot }: { growth: Growth; minSlot: number }) {
         }
         chart={
           enough ? (
-            <BarChart
-              items={items}
-              yMax={axis.yMax}
-              yTicks={axis.ticks}
-              formatTick={String}
-              minSlot={daily ? Math.max(minSlot - 6, 14) : minSlot}
-              ariaLabel={`${daily ? '날짜별' : '주별'} 감정 쌓은 막대 그래프. 막대 높이는 그 구간의 기록 수예요`}
+            <FeelingAreaChart
+              weeks={weeks}
+              currentWeek={currentWeek}
+              ariaLabel={`주별 감정 비율 100% 영역 그래프, ${weeks.length}주. 감정을 남긴 기록 ${counted}개 중 ${GOOD_LABEL} 쪽 ${totals.good}개`}
             />
           ) : (
             <TooFew />
@@ -433,7 +312,7 @@ function FeelingTab({ growth, minSlot }: { growth: Growth; minSlot: number }) {
   )
 }
 
-function RhythmTab({ growth, minSlot }: { growth: Growth; minSlot: number }) {
+function RhythmTab({ growth }: { growth: Growth }) {
   const enough = growth.summary.records >= MIN_RECORDS_FOR_CHARTS
   const { data: allHobbies } = useHobbies(true)
   const axis = countAxis(Math.max(0, ...growth.weekday))
@@ -472,7 +351,7 @@ function RhythmTab({ growth, minSlot }: { growth: Growth; minSlot: number }) {
                 yMax={axis.yMax}
                 yTicks={axis.ticks}
                 formatTick={String}
-                minSlot={Math.max(minSlot, 28)}
+                minSlot={28}
                 ariaLabel="요일별 기록 수 막대 그래프"
               />
             ) : (
@@ -503,7 +382,7 @@ function RhythmTab({ growth, minSlot }: { growth: Growth; minSlot: number }) {
                 }))}
               />
             ) : (
-              <p className="py-6 text-body-min text-ink-2">기록이 쌓이면 자주 하는 주제를 보여 드릴게요</p>
+              <p className="py-6 t-body text-ink-2">기록이 쌓이면 자주 하는 주제를 보여 드릴게요</p>
             )
           }
         />
@@ -515,7 +394,7 @@ function RhythmTab({ growth, minSlot }: { growth: Growth; minSlot: number }) {
               <li key={milestone.recordId} className="min-w-0">
                 <Link
                   to={`/records/${milestone.recordId}`}
-                  className="flex min-h-11 flex-col justify-center rounded-xl border border-[color-mix(in_srgb,var(--color-base)_28%,white)] bg-[color-mix(in_srgb,var(--color-base)_7%,white)] px-4 py-2 text-ink no-underline"
+                  className="ui-card flex min-h-11 flex-col justify-center !px-4 !py-2 text-ink no-underline"
                 >
                   <span className="truncate t-cap text-ink-2">
                     의미 있는 날 · {formatMonthDay(milestone.date)} · {milestone.hobbyName}
@@ -534,11 +413,7 @@ function RhythmTab({ growth, minSlot }: { growth: Growth; minSlot: number }) {
 export function GrowthPage() {
   const { data: hobbies } = useHobbies(true)
   const [filter, setFilter] = useState<GrowthFilter>(readGrowthFilter)
-  const [tab, setTab] = useState<TabKey>('overview')
-  const isDesktop = useIsDesktop()
-  const lowHeight = useMediaQuery(`(max-height: ${COMPACT_MAX_HEIGHT}px)`)
-  // 막대 하나가 차지하는 최소 칸: 웹 12px(막대 8px+여백), 모바일 24px(막대당 20px 이상).
-  const minSlot = isDesktop ? 12 : 24
+  const [tab, setTab] = useState<TabKey>('flow')
 
   // 드롭다운에는 보관하지 않은 분야만 둔다(기록이 0개여도 보인다).
   const activeHobbies = (hobbies ?? []).filter((hobby) => !hobby.archived)
@@ -548,6 +423,7 @@ export function GrowthPage() {
       ? null
       : filter.hobbyId
   const { data: growth, isLoading, isError } = useGrowth(filter.period, hobbyId)
+  const trendQuery = useGrowthTrend(hobbyId, weeksForPeriod(filter.period), tab === 'flow' || tab === 'feeling')
 
   function update(next: GrowthFilter) {
     setFilter(next)
@@ -565,19 +441,28 @@ export function GrowthPage() {
     document.getElementById(`growth-tab-${next}`)?.focus()
   }
 
+  const needsTrend = tab === 'flow' || tab === 'feeling'
   let body: ReactNode
-  if (isError) {
+  if (isError || (needsTrend && trendQuery.isError)) {
     body = <Note variant="sand">성장 기록을 불러오지 못했어요. 잠시 후 다시 시도해 주세요.</Note>
-  } else if (isLoading || !growth) {
+  } else if (isLoading || !growth || (needsTrend && !trendQuery.data)) {
     body = <Loading />
-  } else if (tab === 'overview') {
-    body = <OverviewTab growth={growth} minSlot={minSlot} compact={isDesktop && lowHeight} />
+  } else if (tab === 'flow') {
+    body = <FlowTab trend={trendQuery.data!} growth={growth} />
   } else if (tab === 'hobby') {
-    body = <HobbyTab growth={growth} />
+    body = (
+      <HobbyTab
+        growth={growth}
+        onPick={(id) => {
+          update({ ...filter, hobbyId: id })
+          setTab('flow')
+        }}
+      />
+    )
   } else if (tab === 'feeling') {
-    body = <FeelingTab growth={growth} minSlot={minSlot} />
+    body = <FeelingTab growth={growth} trend={trendQuery.data!} />
   } else {
-    body = <RhythmTab growth={growth} minSlot={minSlot} />
+    body = <RhythmTab growth={growth} />
   }
 
   return (
