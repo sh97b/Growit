@@ -11,6 +11,8 @@ type Props = {
   hobbyId?: number | null
   /** 지난 기록의 1년 지도·모바일처럼 [6개월|1년] 토글을 둘지 여부. */
   toggle?: boolean
+  /** toggle과 함께 쓰면 토글 UI 없이 1년(52주)만 보여 준다(모바일 기록 탭의 접이식 카드). */
+  yearOnly?: boolean
   /** 웹 홈용: 아래 범례·선택 줄을 없애고(헤더로 옮김), 칸 크기는 홈 밀도 변수(--heat-cell-max)를 따르며, 아주 낮은 화면에서는 한 줄 요약만 보인다. */
   home?: boolean
   /** 웹 기록 탭 사이드: 가로 스크롤 없이 패널 폭에 들어가는 만큼만 최신 주부터 그린다(칸 크기는 고정, 주 수를 폭에서 계산). */
@@ -60,10 +62,10 @@ const LEVEL_BG: Record<0 | 1 | 2 | 3, string> = {
   3: 'var(--color-base)',
 }
 
-export function ActivityHeatmap({ weeks: fixedWeeks, hobbyId, toggle = false, home = false, fit = false }: Props) {
+export function ActivityHeatmap({ weeks: fixedWeeks, hobbyId, toggle = false, yearOnly = false, home = false, fit = false }: Props) {
   const today = todayLocalDate()
   const currentWeekStart = startOfWeekLocal(new Date())
-  const [range, setRange] = useState<'half' | 'full'>('half')
+  const [range, setRange] = useState<'half' | 'full'>(yearOnly ? 'full' : 'half')
   // 웹 홈: 칸은 정사각이고 크기는 가용 높이에서, 보여 줄 주 수는 가용 폭에서 정해 52주까지 채운다(오른쪽이 최신).
   const [boxEl, setBoxEl] = useState<HTMLDivElement | null>(null)
   const [box, setBox] = useState({ w: 0, h: 0 })
@@ -429,7 +431,7 @@ export function ActivityHeatmap({ weeks: fixedWeeks, hobbyId, toggle = false, ho
 
   return (
     <div className={home ? 'flex h-full min-h-0 flex-col gap-2' : 'flex flex-col gap-2'}>
-      {toggle ? (
+      {toggle && !yearOnly ? (
         <div className="flex justify-end">
           <div className="ui-seg" role="group" aria-label="활동 지도 기간">
             <button

@@ -434,7 +434,7 @@ function MobileHeatmapCard({ hobbyId }: { hobbyId: number | null }) {
       </button>
       {expanded ? (
         <div className="px-4 pb-4">
-          <ActivityHeatmap weeks={52} toggle hobbyId={hobbyId} />
+          <ActivityHeatmap weeks={52} toggle yearOnly hobbyId={hobbyId} />
         </div>
       ) : null}
     </div>
