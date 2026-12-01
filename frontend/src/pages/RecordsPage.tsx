@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { ActivityHeatmap } from '../components/ActivityHeatmap'
@@ -6,7 +6,7 @@ import { DotCompletionHost } from '../components/DotCompletionHost'
 import { HomeActivityCard } from '../components/HomeActivityCard'
 import { ConditionChips, ConditionFilter } from '../components/ConditionFilter'
 import { RANGE_LABEL, hobbySection, rangeSection } from '../lib/conditionSections'
-import { RecordNextChip } from '../components/RecordNextChip'
+import { RECORD_ROW_HEIGHT_WEB_PX, RecordRow } from '../components/RecordRow'
 import { ListPane } from '../components/ListPane'
 import { RecordDetailView } from '../components/RecordDetailView'
 import { Loading } from '../components/Loading'
@@ -23,8 +23,6 @@ import { formatMonthDay, todayLocalDate } from '../lib/date'
 import { fetchRecords } from '../lib/records'
 import { fetchActivityMap } from '../lib/stats'
 
-// 기록 카드 한 칸의 최소 높이(패딩+caption 줄+본문 한 줄+테두리, rem). F3: 화면 높이에 맞춰 개수를 정한다.
-const CARD_MIN_HEIGHT_REM = 6
 const CARD_GAP_REM = 0.75
 
 /** 검색어와 일치하는 부분을 <mark>로 강조한다(O1 D, 대소문자 구분 없음). */
@@ -78,32 +76,24 @@ export function RecordsPage() {
   const filter = useFilterBarQuery()
   const { from, to } = resolveDateRange(filter.range)
 
-  // 고정 개수 대신 목록 영역의 실제 높이에 맞춰 한 페이지 개수를 계산한다(F3).
+  // 고정 개수 대신 목록 영역의 실제 높이에 맞춰 한 페이지 개수를 계산한다. 기록 줄 높이가 모두 같아서(RecordRow) 잴 필요 없이 고정값을 쓴다.
   // 모바일은 페이지 스크롤을 유지하므로 1열 5개를 그대로 쓴다.
-  // S1 A단계: ready로 렌더·쿼리를 막지 않는다 — 기본값(또는 직전 값)으로 즉시 그린다.
-  // 첫 카드를 실제로 잰 높이. 추정(rem)이 실제보다 작으면 마지막 카드가 반만 보이므로 잰 값을 우선한다.
-  // 줄 높이는 내용(1~2줄, 태그 유무)에 따라 다르다. 보이는 줄의 평균으로 개수를 잡고, 그렇게 그렸더니 마지막 줄이 잘리면
-  // 한 줄씩 줄여(fitAdjust) 잘리지 않게 한다. 창 크기·필터가 바뀌면 보정을 다시 0에서 시작한다.
-  const [cardHeightPx, setCardHeightPx] = useState<number | null>(null)
-  const [fitAdjust, setFitAdjust] = useState(0)
-  const rowEls = useRef(new Map<number, HTMLElement>())
   const { containerRef, pageSize: fitPageSize } = useFitPageSize({
-    itemHeightRem: CARD_MIN_HEIGHT_REM,
-    itemHeightPx: cardHeightPx,
+    itemHeightRem: RECORD_ROW_HEIGHT_WEB_PX / 16,
+    itemHeightPx: RECORD_ROW_HEIGHT_WEB_PX,
     gapRem: CARD_GAP_REM,
     columns: 1,
     min: 4,
     max: 12,
     defaultSize: 6,
   })
-  const pageSize = isDesktop ? Math.max(4, fitPageSize + fitAdjust) : 5
+  const pageSize = isDesktop ? fitPageSize : 5
   useStablePageOnResize(page, setPage, pageSize)
   const { data: activeHobbies } = useHobbies(false)
   const { data: allHobbies } = useHobbies(true)
 
   useEffect(() => {
     setPage(0)
-    setFitAdjust(0)
   }, [filter.hobbyId, filter.q, filter.range.range, filter.range.from, filter.range.to, filter.nextState])
 
   const hobbyNameById = new Map((allHobbies ?? []).map((hobby) => [hobby.id, hobby.name]))
@@ -144,35 +134,6 @@ export function RecordsPage() {
     const timer = setTimeout(() => window.dispatchEvent(new Event('resize')), 260)
     return () => clearTimeout(timer)
   }, [openId])
-
-  useLayoutEffect(() => {
-    function measureRows() {
-      let sum = 0
-      let lastBottom = 0
-      rowEls.current.forEach((el) => {
-        sum += el.offsetHeight
-        lastBottom = Math.max(lastBottom, el.getBoundingClientRect().bottom)
-      })
-      const count = rowEls.current.size
-      if (count === 0) return
-      const average = Math.round(sum / count)
-      setCardHeightPx((prev) => (prev === average ? prev : average))
-      const listBottom = containerRef.current?.getBoundingClientRect().bottom ?? 0
-      // 훅이 평균 높이로 정한 개수와 아직 어긋난 동안(처음 6개 → 5개로 바뀌는 중)에는 보정하지 않는다.
-      const rootPx = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16
-      const gapPx = CARD_GAP_REM * rootPx
-      const expected = Math.min(12, Math.max(4, Math.floor(((containerRef.current?.clientHeight ?? 0) + gapPx) / (average + gapPx))))
-      if (isDesktop && count === pageSize && fitPageSize === expected && listBottom > 0 && lastBottom > listBottom + 1) setFitAdjust((prev) => Math.max(-8, prev - 1))
-    }
-    measureRows()
-    function onResize() {
-      setFitAdjust(0)
-      measureRows()
-    }
-    window.addEventListener('resize', onResize)
-    return () => window.removeEventListener('resize', onResize)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [listQuery.data, isDesktop, pageSize, fitPageSize])
 
   // P1 2단계: 검색·필터로 총 페이지가 줄어들어 현재 페이지가 범위를 벗어나면 마지막 페이지로 보정한다.
   useEffect(() => {
@@ -287,48 +248,23 @@ export function RecordsPage() {
               const tags = record.tags ?? record.analysis?.tags ?? []
               const nextAction = record.analysis?.nextAction
               return (
-                <div
+                <RecordRow
                   key={record.id}
-                  ref={(el) => {
-                    if (el) rowEls.current.set(record.id, el)
-                    else rowEls.current.delete(record.id)
+                  recordId={record.id}
+                  to={`/records/${record.id}`}
+                  headLabel={`${formatMonthDay(record.recordDate)} · ${hobbyNameById.get(record.hobbyId) ?? ''}`}
+                  content={highlightMatch(record.content, filter.q)}
+                  tags={tags}
+                  nextAction={nextAction ? { text: nextAction.text, state: nextAction.state } : null}
+                  selected={openId === record.id}
+                  onLinkClick={(event) => {
+                    // 웹: 페이지 이동 대신 우측 패널로 연다(같은 기록을 다시 누르면 닫는다). 새 탭 열기 같은 보조 클릭은 그대로 둔다.
+                    if (!isDesktop || event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return
+                    event.preventDefault()
+                    if (openId === record.id) closePanel()
+                    else openRecord(record.id)
                   }}
-                  className={[
-                    'relative flex flex-col gap-0.5 rounded-xl border px-3.5 py-2 text-ink lg:px-4',
-                    openId === record.id ? 'border-base bg-surface' : 'border-line bg-white',
-                  ].join(' ')}
-                >
-                  <div className="flex min-h-6 items-center justify-between gap-2">
-                    <span className="t-sub font-semibold text-ink-2">
-                      {formatMonthDay(record.recordDate)} · {hobbyNameById.get(record.hobbyId) ?? ''}
-                    </span>
-                    {nextAction ? (
-                      <div className="relative z-10 flex-none">
-                        <RecordNextChip recordId={record.id} text={nextAction.text} state={nextAction.state} />
-                      </div>
-                    ) : null}
-                  </div>
-                  <Link
-                    to={`/records/${record.id}`}
-                    aria-current={openId === record.id ? 'true' : undefined}
-                    onClick={(event) => {
-                      // 웹: 페이지 이동 대신 우측 패널로 연다(같은 기록을 다시 누르면 닫는다). 새 탭 열기 같은 보조 클릭은 그대로 둔다.
-                      if (!isDesktop || event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return
-                      event.preventDefault()
-                      if (openId === record.id) closePanel()
-                      else openRecord(record.id)
-                    }}
-                    className="line-clamp-2 font-serif t-body-lg text-ink no-underline after:absolute after:inset-0 after:rounded-xl after:content-['']"
-                  >
-                    {highlightMatch(record.content, filter.q)}
-                  </Link>
-                  {tags.length > 0 ? (
-                    <p className="t-cap text-ink-3">
-                      {tags.slice(0, 3).map((tag) => `#${tag}`).join('  ')}
-                      {tags.length > 3 ? `  +${tags.length - 3}` : ''}
-                    </p>
-                  ) : null}
-                </div>
+                />
               )
             })}
           </div>
