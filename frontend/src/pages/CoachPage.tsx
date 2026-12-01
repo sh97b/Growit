@@ -309,7 +309,7 @@ export function CoachPage() {
       condition={
         <ConditionFilter
           sections={[hobbySection(filter.hobbyId, activeHobbies ?? [], filter.setHobbyId), rangeSection(filter.range, filter.setRange)]}
-          activeCount={conditionChips.length}
+          activeLabels={conditionChips.map((chip) => chip.label)}
           onReset={() => {
             filter.setHobbyId(null)
             filter.setRange({ range: 'ALL', from: '', to: '' })

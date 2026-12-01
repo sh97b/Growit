@@ -202,7 +202,7 @@ export function RecordsPage() {
               onChange: (value) => filter.setNextState(value === 'ALL' ? null : (value as 'OPEN' | 'TRIED' | 'HOLD')),
             },
           ]}
-          activeCount={filterChips.length}
+          activeLabels={filterChips.map((chip) => chip.label.replace(/^제안: /, ''))}
           onReset={() => {
             filter.setHobbyId(null)
             filter.setRange({ range: 'ALL', from: '', to: '' })

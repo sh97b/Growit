@@ -1140,3 +1140,9 @@ button:focus-visible,
     transform: none;
   }
 }
+
+/* 켜진 조건이 있는 [보기 조건] 버튼: 연한 초록 배경으로 기본(전체) 상태와 구분한다. */
+.ui-btn--active {
+  background: color-mix(in srgb, var(--color-base) 14%, white);
+  border-color: color-mix(in srgb, var(--color-base) 45%, white);
+}

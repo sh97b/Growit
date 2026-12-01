@@ -16,8 +16,8 @@ export type ConditionSection = {
 
 type Props = {
   sections: ConditionSection[]
-  /** 켜진 조건 개수. 0이면 버튼에 숫자가 없다. */
-  activeCount: number
+  /** 켜진 조건의 값 이름들. 없으면 버튼이 "전체", 하나면 그 이름, 둘 이상이면 "조건 N"이다. */
+  activeLabels: string[]
   onReset: () => void
 }
 
@@ -54,10 +54,12 @@ function SectionBody({ section }: { section: ConditionSection }) {
  * 돌아보기 세 탭 공용 [조건] 버튼. 분야·기간·제안 상태 같은 선택을 섹션으로 한 팝오버(웹)·시트(모바일)에 모은다.
  * 섹션 안은 단일 선택이고 선택은 즉시 적용된다.
  */
-export function ConditionFilter({ sections, activeCount, onReset }: Props) {
+export function ConditionFilter({ sections, activeLabels, onReset }: Props) {
   const [open, setOpen] = useState(false)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const isDesktop = useIsDesktop()
+  const activeCount = activeLabels.length
+  const buttonText = activeCount === 0 ? '전체' : activeCount === 1 ? activeLabels[0] : `조건 ${activeCount}`
   const close = useCallback(() => setOpen(false), [])
 
   const body = (
@@ -81,14 +83,14 @@ export function ConditionFilter({ sections, activeCount, onReset }: Props) {
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => setOpen((prev) => !prev)}
-        className="ui-btn ui-btn--secondary"
+        className={['ui-btn ui-btn--secondary max-w-[min(14rem,60vw)]', activeCount > 0 ? 'ui-btn--active' : ''].join(' ')}
       >
         <SlidersIcon width={16} height={16} aria-hidden="true" />
-        {activeCount > 0 ? `조건 ${activeCount}` : '조건'}
+        <span className="min-w-0 truncate">{buttonText}</span>
       </button>
       {open ? (
         isDesktop ? (
-          <AnchoredPopover anchorRef={triggerRef} onClose={close} label="조건" className="w-80 max-w-[calc(100vw-1rem)]">
+          <AnchoredPopover anchorRef={triggerRef} onClose={close} label="보기 조건" className="w-80 max-w-[calc(100vw-1rem)]">
             <div className="flex flex-col gap-4 p-4">
               {body}
               <div className="flex justify-end border-t border-line pt-3">{resetButton}</div>
@@ -96,7 +98,7 @@ export function ConditionFilter({ sections, activeCount, onReset }: Props) {
           </AnchoredPopover>
         ) : (
           <BottomSheet
-            title="조건"
+            title="보기 조건"
             onClose={close}
             footer={
               <>

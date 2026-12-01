@@ -466,7 +466,7 @@ export function ChangesPage() {
       ? [{ key: 'compare', label: `비교: ${PERIODS.find((p) => p.value === compareTo)?.label ?? ''}`, onRemove: () => setCompareTo('1W') }]
       : []
   const conditionNode = (
-    <ConditionFilter sections={[conditionSection, periodSection]} activeCount={conditionChips.length} onReset={() => setCompareTo('1W')} />
+    <ConditionFilter sections={[conditionSection, periodSection]} activeLabels={conditionChips.map((chip) => chip.label.replace(/^비교: /, ''))} onReset={() => setCompareTo('1W')} />
   )
   const desktopHeader = (
     <ReviewToolbar
