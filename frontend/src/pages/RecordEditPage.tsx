@@ -8,6 +8,7 @@ import { RecentRecordsCard } from '../components/RecentRecordsCard'
 import { RecordFormFields } from '../components/RecordFormFields'
 import { TopicChips } from '../components/TopicChips'
 import { useCustomFeelings } from '../hooks/useCustomFeelings'
+import { useIsDesktop } from '../hooks/useIsDesktop'
 import { useHobbies, type Hobby } from '../hooks/useHobbies'
 import { useRecord, useUpdateRecord } from '../hooks/useRecords'
 import { ApiError } from '../lib/api'
@@ -36,6 +37,8 @@ export function RecordEditPage() {
 
 function RecordEditForm({ record, activeHobbies }: { record: RecordDetail; activeHobbies: Hobby[] }) {
   const navigate = useNavigate()
+  // 웹은 상세가 목록 옆 패널이라, 저장·취소 뒤에는 패널이 닫힌 목록으로 돌아간다.
+  const isDesktop = useIsDesktop()
   const updateRecord = useUpdateRecord()
 
   const [hobbyId, setHobbyId] = useState(record.hobbyId)
@@ -85,7 +88,7 @@ function RecordEditForm({ record, activeHobbies }: { record: RecordDetail; activ
     setSaveError(null)
     try {
       await updateRecord.mutateAsync({ id: record.id, payload: changes })
-      navigate(`/records/${record.id}`, { replace: true })
+      navigate(isDesktop ? '/records' : `/records/${record.id}`, { replace: true })
     } catch (error) {
       setSaveError(error instanceof ApiError ? error.message : DEFAULT_ERROR_MESSAGE)
     }
@@ -165,7 +168,7 @@ function RecordEditForm({ record, activeHobbies }: { record: RecordDetail; activ
         <Button
           type="button"
           variant="secondary"
-          onClick={() => navigate(`/records/${record.id}`)}
+          onClick={() => navigate(isDesktop ? '/records' : `/records/${record.id}`)}
           className="flex-1 lg:flex-none"
         >
           취소

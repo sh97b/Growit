@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ChevronRightIcon } from '../components/icons'
+import { ChevronRightIcon, XIcon } from '../components/icons'
 import { CoachResultView } from '../components/CoachResultView'
 import { FilterBar } from '../components/FilterBar'
 import { ListPane } from '../components/ListPane'
@@ -163,6 +163,23 @@ export function CoachPage() {
         viewedIds.current.delete(shownResult.id!)
       })
   }, [shownResult?.id, shownResult?.isNew, queryClient])
+
+  // Esc로 웹 우측 패널을 닫는다.
+  const panelShown = isDesktop && (selectedId != null || result != null)
+  useEffect(() => {
+    if (!panelShown) return
+    function onKey(event: KeyboardEvent) {
+      if (event.key !== 'Escape') return
+      setResult(null)
+      setSearchParams((prev) => {
+        const next = new URLSearchParams(prev)
+        next.delete('r')
+        return next
+      })
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [panelShown, setSearchParams, setResult])
 
   function selectResult(id: number) {
     setResult(null)
@@ -338,7 +355,11 @@ export function CoachPage() {
               <button
                 key={item.id}
                 type="button"
-                onClick={() => selectResult(item.id)}
+                onClick={() => {
+                  // 웹: 열려 있는 회고를 다시 누르면 패널이 닫힌다. 다른 회고는 내용만 바꾼다.
+                  if (isDesktop && (selectedId === item.id || (selectedId == null && shownResult?.id === item.id))) closeDetail()
+                  else selectResult(item.id)
+                }}
                 aria-current={selectedId === item.id || (selectedId == null && shownResult?.id === item.id)}
                 className={[
                   'flex items-center gap-3 rounded-xl border px-4 py-3 text-left',
@@ -418,7 +439,7 @@ export function CoachPage() {
     <div className="flex flex-col gap-4 lg:min-h-0 lg:flex-1">
       <ReviewHeaderRow title="AI 회고" action={filterBar} />
       <div
-        className="grid min-h-0 flex-1 transition-[grid-template-columns,column-gap] duration-300 ease-out motion-reduce:transition-none"
+        className="grid min-h-0 flex-1 transition-[grid-template-columns,column-gap] duration-[220ms] ease-out motion-reduce:transition-none"
         style={{ gridTemplateColumns: detailOpen ? '5fr 7fr' : '1fr 0fr', columnGap: detailOpen ? '2rem' : '0rem' }}
       >
         <div className={columnClass}>{listPanel}</div>
@@ -428,18 +449,28 @@ export function CoachPage() {
             aria-hidden={!detailOpen}
             className={[
               columnClass,
-              'h-full min-w-[30rem] transition-[opacity,transform] duration-300 ease-out motion-reduce:transition-none',
-              detailOpen ? 'translate-x-0 opacity-100' : 'translate-x-8 opacity-0',
+              'h-full min-w-[30rem] transition-[opacity,transform] duration-[220ms] ease-out motion-reduce:transition-none',
+              detailOpen ? 'translate-x-0 opacity-100' : 'translate-x-full opacity-0',
             ].join(' ')}
           >
-            <button
-              type="button"
-              onClick={closeDetail}
-              className="t-sub inline-flex min-h-9 w-fit flex-none items-center gap-1 rounded-full bg-transparent px-2 -mx-2 font-medium text-ink-2 hover:text-ink"
-            >
-              <ChevronRightIcon width={14} height={14} className="rotate-180" aria-hidden="true" />
-              목록만 보기
-            </button>
+            <div className="flex flex-none items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={closeDetail}
+                className="t-sub inline-flex min-h-9 w-fit flex-none items-center gap-1 rounded-full bg-transparent px-2 -mx-2 font-medium text-ink-2 hover:text-ink"
+              >
+                <ChevronRightIcon width={14} height={14} className="rotate-180" aria-hidden="true" />
+                목록만 보기
+              </button>
+              <button
+                type="button"
+                onClick={closeDetail}
+                aria-label="회고 닫기"
+                className="inline-flex h-10 w-10 items-center justify-center rounded-full text-ink-2 hover:bg-surface"
+              >
+                <XIcon width={18} height={18} />
+              </button>
+            </div>
             {detail}
           </div>
         </div>

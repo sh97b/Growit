@@ -30,6 +30,8 @@ export function NextActionStatus({ record, action }: { record: RecordDetail; act
     },
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ['records', 'next-action'] })
+      // 기록 목록 줄의 상태 칩도 같이 맞춘다(목록 옆 패널에서 바꾸는 경우).
+      queryClient.invalidateQueries({ queryKey: ['records', 'list'] })
     },
   })
 

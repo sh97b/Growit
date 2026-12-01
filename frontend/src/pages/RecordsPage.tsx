@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { ActivityHeatmap } from '../components/ActivityHeatmap'
 import { DotCompletionHost } from '../components/DotCompletionHost'
@@ -7,10 +7,11 @@ import { HomeActivityCard } from '../components/HomeActivityCard'
 import { ActiveFilterChips, RecordsFilterBar } from '../components/RecordsFilterBar'
 import { RecordNextChip } from '../components/RecordNextChip'
 import { ListPane } from '../components/ListPane'
+import { RecordDetailView } from '../components/RecordDetailView'
 import { Loading } from '../components/Loading'
 import { Pagination } from '../components/Pagination'
 import { ReviewHeaderRow } from '../components/ReviewHeaderRow'
-import { PlusIcon } from '../components/icons'
+import { PlusIcon, XIcon } from '../components/icons'
 import { useFilterBarQuery, resolveDateRange } from '../hooks/useFilterBarQuery'
 import { useFitPageSize, useStablePageOnResize } from '../hooks/useFitPageSize'
 import { useHobbies } from '../hooks/useHobbies'
@@ -45,6 +46,32 @@ function highlightMatch(text: string, query: string): React.ReactNode {
 export function RecordsPage() {
   const [page, setPage] = useState(0)
   const isDesktop = useIsDesktop()
+  // 웹: 열린 기록은 ?record=<id>에 둔다(새로고침해도 유지). 열고 닫기는 history에 쌓지 않는다(replace).
+  const [searchParams, setSearchParams] = useSearchParams()
+  const openId = isDesktop ? Number(searchParams.get('record')) || null : null
+  const lastOpenIdRef = useRef<number | null>(null)
+  if (openId != null) lastOpenIdRef.current = openId
+  const panelRecordId = openId ?? lastOpenIdRef.current
+  function openRecord(id: number) {
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev)
+        next.set('record', String(id))
+        return next
+      },
+      { replace: true },
+    )
+  }
+  function closePanel() {
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev)
+        next.delete('record')
+        return next
+      },
+      { replace: true },
+    )
+  }
   const [activityView] = useActivityView()
   const filter = useFilterBarQuery()
   const { from, to } = resolveDateRange(filter.range)
@@ -98,6 +125,23 @@ export function RecordsPage() {
       }),
     placeholderData: keepPreviousData,
   })
+
+  // Esc로 패널을 닫는다.
+  useEffect(() => {
+    if (openId == null) return
+    function onKey(event: KeyboardEvent) {
+      if (event.key === 'Escape') closePanel()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openId])
+
+  // 패널이 열리고 닫히면(목록 폭이 바뀌어 줄바꿈이 달라진다) 전환이 끝난 뒤 줄 수를 다시 계산한다.
+  useEffect(() => {
+    const timer = setTimeout(() => window.dispatchEvent(new Event('resize')), 260)
+    return () => clearTimeout(timer)
+  }, [openId])
 
   useLayoutEffect(() => {
     function measureRows() {
@@ -226,7 +270,10 @@ export function RecordsPage() {
                     if (el) rowEls.current.set(record.id, el)
                     else rowEls.current.delete(record.id)
                   }}
-                  className="relative flex flex-col gap-0.5 rounded-xl border border-line bg-white px-3.5 py-2 text-ink lg:px-4"
+                  className={[
+                    'relative flex flex-col gap-0.5 rounded-xl border px-3.5 py-2 text-ink lg:px-4',
+                    openId === record.id ? 'border-base bg-surface' : 'border-line bg-white',
+                  ].join(' ')}
                 >
                   <div className="flex min-h-6 items-center justify-between gap-2">
                     <span className="t-sub font-semibold text-ink-2">
@@ -240,6 +287,14 @@ export function RecordsPage() {
                   </div>
                   <Link
                     to={`/records/${record.id}`}
+                    aria-current={openId === record.id ? 'true' : undefined}
+                    onClick={(event) => {
+                      // 웹: 페이지 이동 대신 우측 패널로 연다(같은 기록을 다시 누르면 닫는다). 새 탭 열기 같은 보조 클릭은 그대로 둔다.
+                      if (!isDesktop || event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return
+                      event.preventDefault()
+                      if (openId === record.id) closePanel()
+                      else openRecord(record.id)
+                    }}
                     className="line-clamp-2 font-serif t-body-lg text-ink no-underline after:absolute after:inset-0 after:rounded-xl after:content-['']"
                   >
                     {highlightMatch(record.content, filter.q)}
@@ -260,23 +315,67 @@ export function RecordsPage() {
   )
 
   // 도트 보기는 데스크톱(폭 1024 이상)에서만 쓴다. 모바일은 숨겨 둔 채로도 도트 데이터를 부르지 않게 데스크톱일 때만 그린다.
-  const side = (
-    <div className="hidden lg:block">
-      {isDesktop ? (
-        <HomeActivityCard
-          fixedHeight
-          grass={<ActivityHeatmap weeks={52} fit hobbyId={filter.hobbyId} />}
-        />
-      ) : null}
-    </div>
-  )
+  const side = isDesktop ? (
+    <HomeActivityCard
+      fixedHeight
+      grass={<ActivityHeatmap weeks={52} fit hobbyId={filter.hobbyId} />}
+    />
+  ) : null
+
+  const panelOpen = openId != null
 
   return (
     <div className="flex flex-col gap-4 lg:min-h-0 lg:flex-1">
       <ReviewHeaderRow title="지난 기록" action={isDesktop ? filterBar : undefined} grow />
-      <div className="flex flex-col gap-5 lg:min-h-0 lg:flex-1 lg:flex-row lg:items-start lg:gap-6">
+      <div className="flex flex-col gap-5 lg:min-h-0 lg:flex-1 lg:flex-row lg:items-stretch lg:gap-6">
         <div className="flex min-w-0 flex-col gap-5 lg:h-full lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:overflow-x-hidden lg:overscroll-contain scrollbar-thin-fade">{main}</div>
-        <div className="flex min-w-0 flex-col gap-5 lg:w-[28%] lg:min-w-[17.5rem] lg:max-w-[26rem] lg:flex-none">{side}</div>
+        {isDesktop ? (
+          // 오른쪽 열: 닫혀 있으면 활동 지도(약 28%), 열리면 기록 상세 패널(약 42%, 최소 420px)이 그 자리를 쓴다. 폭이 부드럽게 바뀐다.
+          <div
+            className="relative min-w-0 flex-none transition-[width] duration-[220ms] ease-out motion-reduce:transition-none"
+            style={{ width: panelOpen ? 'max(42%, 26.25rem)' : 'max(28%, 17.5rem)' }}
+          >
+            <div
+              inert={panelOpen}
+              aria-hidden={panelOpen}
+              className={['transition-opacity duration-[220ms] ease-out motion-reduce:transition-none', panelOpen ? 'opacity-0' : 'opacity-100'].join(' ')}
+            >
+              {side}
+            </div>
+            <section
+              inert={!panelOpen}
+              aria-hidden={!panelOpen}
+              aria-label="기록 상세"
+              className={[
+                'absolute inset-0 flex min-h-0 flex-col overflow-hidden rounded-2xl border border-line-2 bg-white transition-[opacity,transform] duration-[220ms] ease-out motion-reduce:transition-none',
+                panelOpen ? 'translate-x-0 opacity-100' : 'pointer-events-none translate-x-full opacity-0',
+              ].join(' ')}
+            >
+              <div className="flex flex-none items-center justify-between gap-2 border-b border-line px-4 py-2">
+                <h2 className="text-card-title">기록 상세</h2>
+                <button
+                  type="button"
+                  onClick={closePanel}
+                  aria-label="기록 상세 닫기"
+                  className="inline-flex h-10 w-10 items-center justify-center rounded-full text-ink-2 hover:bg-surface"
+                >
+                  <XIcon width={18} height={18} />
+                </button>
+              </div>
+              <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain p-4 scrollbar-thin-fade">
+                {panelRecordId != null ? (
+                  <RecordDetailView
+                    key={panelRecordId}
+                    recordId={panelRecordId}
+                    variant="panel"
+                    onOpenRecord={openRecord}
+                    onDeleted={closePanel}
+                  />
+                ) : null}
+              </div>
+            </section>
+          </div>
+        ) : null}
       </div>
       {isDesktop && activityView === 'dot' ? <DotCompletionHost /> : null}
     </div>
