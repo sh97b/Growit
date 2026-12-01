@@ -21,12 +21,12 @@ export function ReviewToolbar({ title, search, condition, aside }: Props) {
   return (
     <>
       <h1 className="sr-only">{title}</h1>
-      <div className="flex flex-none flex-col gap-2 lg:h-14 lg:flex-row lg:items-center lg:gap-3">
+      <div className="flex flex-none flex-col gap-2 lg:h-[56px] lg:flex-row lg:items-center lg:gap-3">
         <ReviewTabs />
         {search || condition || aside ? (
           <div className="flex min-w-0 items-center gap-2 lg:contents">
             {search ? (
-              <div className="min-w-0 flex-1 lg:w-[22.5rem] lg:flex-none">
+              <div className="min-w-0 flex-1 lg:w-[360px] lg:flex-none">
                 <SearchField value={search.value} onChange={search.onChange} placeholder={search.placeholder} />
               </div>
             ) : null}

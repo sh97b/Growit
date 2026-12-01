@@ -52,6 +52,12 @@ export function useFitPageSize({
   // ready는 더 이상 렌더를 막는 용도가 아니라(S1 A), 참고용 신호로만 남겨 둔다 — 첫 측정
   // 시도(성공이든 비정상이든)가 끝났는지를 나타낸다.
   const [ready, setReady] = useState(false)
+  // 로딩 화면 등으로 목록 요소가 나중에 생기면 그때 다시 관찰을 시작하도록, 현재 요소를 상태로 따라간다.
+  const [element, setElement] = useState<HTMLDivElement | null>(null)
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- 요소가 바뀐 때만 상태가 바뀌므로 무한 갱신이 아니다.
+  useLayoutEffect(() => {
+    if (containerRef.current !== element) setElement(containerRef.current)
+  })
 
   useLayoutEffect(() => {
     const el = containerRef.current
@@ -90,7 +96,7 @@ export function useFitPageSize({
       observer.disconnect()
       if (timeoutId) clearTimeout(timeoutId)
     }
-  }, [itemHeightRem, measuredItemHeightPx, columns, gapRem, min, max, debounceMs])
+  }, [element, itemHeightRem, measuredItemHeightPx, columns, gapRem, min, max, debounceMs])
 
   return { containerRef, pageSize, ready }
 }

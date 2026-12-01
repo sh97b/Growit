@@ -36,7 +36,7 @@ function SectionBody({ section }: { section: ConditionSection }) {
               aria-checked={selected}
               onClick={() => section.onChange(option.value)}
               className={[
-                'inline-flex min-h-11 items-center rounded-full border px-3 t-sub font-medium lg:min-h-9',
+                'inline-flex min-h-[44px] items-center rounded-full border px-3 t-sub font-medium lg:min-h-9',
                 selected ? 'border-base bg-[color-mix(in_srgb,var(--color-base)_14%,white)] text-ink' : 'border-line-2 bg-white text-ink-2',
               ].join(' ')}
             >
@@ -126,7 +126,7 @@ export function ConditionChips({ chips }: { chips: { key: string; label: string;
           type="button"
           onClick={chip.onRemove}
           aria-label={`${chip.label} 조건 해제`}
-          className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-line-2 bg-white px-3 t-sub font-medium text-ink lg:min-h-9"
+          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-line-2 bg-white px-3 t-sub font-medium text-ink lg:min-h-9"
         >
           {chip.label}
           <XIcon width={12} height={12} aria-hidden="true" />

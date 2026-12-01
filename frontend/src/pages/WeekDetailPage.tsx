@@ -50,7 +50,6 @@ export function WeekDetailPage() {
 
   // 활동 분야 이름(기록에 나온 분야, 처음 나온 순서). 한 줄에 칩 2개까지, 넘치면 +N.
   const hobbyNames = [...new Set(detail.days.flatMap((day) => day.records.map((record) => record.hobbyName)))]
-  const shownHobbies = hobbyNames.slice(0, 2)
   const statCard = (label: string, value: ReactNode) => (
     <div className="ui-card flex min-w-0 flex-col justify-center gap-0.5 !p-3 lg:!px-4">
       <span className="t-sub text-ink-2">{label}</span>
@@ -73,16 +72,20 @@ export function WeekDetailPage() {
         hobbyNames.length === 0 ? (
           <span className="t-sub text-ink-2">없어요</span>
         ) : (
-          <div className="flex min-w-0 items-center gap-1.5 overflow-hidden">
-            {shownHobbies.map((name) => (
-              <span key={name} className="min-w-0 max-w-full truncate rounded-full bg-surface px-2.5 py-0.5 font-sans t-sub font-medium">
-                {name}
-              </span>
-            ))}
-            {hobbyNames.length > shownHobbies.length ? (
-              <span className="flex-none font-sans t-sub font-medium text-ink-2">+{hobbyNames.length - shownHobbies.length}</span>
-            ) : null}
-          </div>
+          <>
+            <div className="flex min-w-0 items-center gap-1.5 overflow-hidden lg:hidden">
+              <span className="min-w-0 truncate rounded-full bg-surface px-2.5 py-0.5 font-sans t-sub font-medium">{hobbyNames[0]}</span>
+              {hobbyNames.length > 1 ? <span className="flex-none font-sans t-sub font-medium text-ink-2">+{hobbyNames.length - 1}</span> : null}
+            </div>
+            <div className="hidden min-w-0 items-center gap-1.5 overflow-hidden lg:flex">
+              {hobbyNames.slice(0, 2).map((name) => (
+                <span key={name} className="min-w-0 max-w-full truncate rounded-full bg-surface px-2.5 py-0.5 font-sans t-sub font-medium">
+                  {name}
+                </span>
+              ))}
+              {hobbyNames.length > 2 ? <span className="flex-none font-sans t-sub font-medium text-ink-2">+{hobbyNames.length - 2}</span> : null}
+            </div>
+          </>
         ),
       )}
     </div>

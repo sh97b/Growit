@@ -130,7 +130,7 @@ export function Dropdown<T extends string>({ value, options, onChange, extra, pi
               onClick={() => select(option)}
               onPointerEnter={() => setActiveIndex(index)}
               className={[
-                'flex min-h-11 w-full items-center justify-between gap-2 rounded-md px-3 text-left t-sub lg:min-h-10',
+                'flex min-h-[44px] w-full items-center justify-between gap-2 rounded-md px-3 text-left t-sub lg:min-h-10',
                 option.value === value ? 'font-semibold text-ink' : 'text-ink-2',
                 index === activeIndex ? 'bg-surface' : '',
               ].join(' ')}
@@ -156,7 +156,7 @@ export function Dropdown<T extends string>({ value, options, onChange, extra, pi
         onClick={() => (open ? close() : openList())}
         className={
           pill
-            ? 'flex h-11 max-w-[min(14rem,60vw)] flex-none items-center gap-1 whitespace-nowrap rounded-full border border-line-2 bg-white px-3 t-sub font-medium text-ink lg:h-9'
+            ? 'flex h-[44px] max-w-[min(14rem,60vw)] flex-none items-center gap-1 whitespace-nowrap rounded-full border border-line-2 bg-white px-3 t-sub font-medium text-ink lg:h-9'
             : 'ui-field flex w-full items-center justify-between gap-1.5 whitespace-nowrap font-medium lg:w-auto lg:justify-start'
         }
       >
