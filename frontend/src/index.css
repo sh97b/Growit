@@ -1049,6 +1049,28 @@ a[href],
 [role='tab'] {
   transition: box-shadow var(--tr), transform var(--tr), background-color var(--tr), border-color var(--tr), color var(--tr);
 }
+/*
+ * F13: overflow-x:auto 컨테이너는 overflow-y도 잘라서, hover로 1px 올라가는 칩·탭의 윗부분과 그림자가 잘렸다.
+ * .scroll-x-safe(가로 스크롤 줄)는 위아래 6px 여유를 두되 바깥 간격은 그대로 두고(margin 음수),
+ * 이 줄 안(.ui-tabs 포함)의 버튼·링크는 올림 없이 약한 그림자·배경만 바꾼다. 포커스 링은 위의 inset이라 잘리지 않는다.
+ * .no-lift는 위쪽 가장자리에 붙은 버튼이 스크롤 열에 잘리는 곳에서 올림만 끈다.
+ */
+.scroll-x-safe {
+  padding-block: 6px;
+  margin-block: -6px;
+}
+@media (hover: hover) {
+  :is(.scroll-x-safe, .ui-tabs, .no-lift) :is(button, a[href], [role='tab']):not(:disabled):not(:focus-visible):hover {
+    transform: none !important;
+  }
+  :is(.scroll-x-safe, .ui-tabs) :is(button, a[href], [role='tab']):not(:disabled):not(:focus-visible):hover {
+    box-shadow: var(--sh-1) !important;
+  }
+  :is(.scroll-x-safe, .ui-tabs) :is(button, a[href], [role='tab'])[aria-pressed='false']:not(:disabled):hover,
+  :is(.scroll-x-safe, .ui-tabs) [role='tab'][aria-selected='false']:not(:disabled):hover {
+    background-color: color-mix(in srgb, var(--color-ink) 5%, #fff);
+  }
+}
 @media (hover: hover) {
   button:not(:disabled):not([role='option']):not([role='radio']):not([role='menuitem']):not(.heatmap-cell):hover,
   a[href].ui-tab:hover,

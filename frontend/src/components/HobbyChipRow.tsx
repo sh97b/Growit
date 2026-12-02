@@ -104,7 +104,7 @@ export function HobbyChipRow({
         onScroll={updateArrows}
         role="group"
         aria-label="분야"
-        className="w-full min-w-0 overflow-x-auto overflow-y-hidden pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        className="w-full min-w-0 overflow-x-auto overflow-y-hidden scroll-x-safe [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       >
         <div className="flex w-max min-w-full flex-nowrap items-center justify-start gap-2 px-2">
         {allLabel && onSelectAll ? (

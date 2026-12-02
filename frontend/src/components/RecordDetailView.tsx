@@ -202,8 +202,8 @@ export function RecordDetailView({ recordId, variant = 'page', onDeleted, onOpen
     <div className="flex flex-col gap-4 lg:min-h-0 lg:flex-1">
       {/* 웹: 왼쪽 55%(본문·메타·태그·수정/삭제) | 오른쪽 45%(AI 달라진 점·다음에 해 볼 일·비교). 각 열은 넘칠 때만 안에서 스크롤한다. */}
       <div className="flex flex-col gap-5 lg:grid lg:min-h-0 lg:flex-1 lg:grid-cols-[55fr_45fr] lg:gap-8">
-        <div className="flex min-w-0 flex-col gap-4 lg:h-full lg:min-h-0 lg:overflow-y-auto lg:overflow-x-hidden lg:overscroll-contain scrollbar-thin-fade">{main}</div>
-        <div className="min-w-0 lg:h-full lg:min-h-0 lg:overflow-y-auto lg:overflow-x-hidden lg:overscroll-contain scrollbar-thin-fade">{side}</div>
+        <div className="flex min-w-0 flex-col gap-4 lg:h-full lg:min-h-0 lg:overflow-y-auto lg:overflow-x-hidden lg:overscroll-contain no-lift scrollbar-thin-fade">{main}</div>
+        <div className="min-w-0 lg:h-full lg:min-h-0 lg:overflow-y-auto lg:overflow-x-hidden lg:overscroll-contain no-lift scrollbar-thin-fade">{side}</div>
       </div>
     </div>
   )
