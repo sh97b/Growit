@@ -276,7 +276,7 @@ function HeaderMenu({ items, buttonRef }: { items: MenuEntry[]; buttonRef: RefOb
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label="로드맵 메뉴"
-        className={iconButton + ' lg:h-10 lg:w-10'}
+        className={iconButton + ' lg:h-[40px] lg:w-[40px]'}
         onClick={() => setOpen((prev) => !prev)}
       >
         <MoreIcon width={18} height={18} />
