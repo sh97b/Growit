@@ -1,6 +1,5 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { AiLabel } from './AiLabel'
 import { AiProgressCard } from './AiProgress'
 import { Button } from './Button'
 import { ChangeLabel, ChangeTexts } from './ChangeTexts'
@@ -353,8 +352,6 @@ function AnalysisBody({ record, aiEnabled, hideTags, collapseRelated }: { record
       <ChangeBlock analysis={analysis} compact={collapseRelated} />
       <RoadmapSuggestionCard record={record} />
       {analysis.nextAction ? <NextActionStatus record={record} action={analysis.nextAction} compact={collapseRelated} /> : null}
-
-      {collapseRelated ? null : <AiLabel>AI 정리</AiLabel>}
 
       {hideTags ? null : <RecordTagsSection record={record} />}
 
