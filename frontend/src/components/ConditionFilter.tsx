@@ -16,7 +16,7 @@ export type ConditionSection = {
 
 type Props = {
   sections: ConditionSection[]
-  /** 켜진 조건의 값 이름들. 없으면 버튼이 "전체", 하나면 그 이름, 둘 이상이면 "조건 N"이다. */
+  /** 켜진 조건의 값 이름들(분야 → 기간 → 제안 상태 순). 없으면 버튼이 "전체", 있으면 " / "로 이어 보이고 3개를 넘으면 "외 N"이다. */
   activeLabels: string[]
   /** 버튼을 초록으로 강조할지. 기본은 켜진 조건이 있을 때(변화 탭은 항상 선택된 분야를 빼고 기간이 기본이 아닐 때만). */
   highlight?: boolean
@@ -63,7 +63,8 @@ export function ConditionFilter({ sections, activeLabels, highlight, canReset, o
   const triggerRef = useRef<HTMLButtonElement>(null)
   const isDesktop = useIsDesktop()
   const activeCount = activeLabels.length
-  const buttonText = activeCount === 0 ? '전체' : activeCount === 1 ? activeLabels[0] : `조건 ${activeCount}`
+  const fullText = activeCount === 0 ? '전체' : activeLabels.join(' / ')
+  const buttonText = activeCount === 0 ? '전체' : activeLabels.slice(0, 3).join(' / ') + (activeCount > 3 ? ` 외 ${activeCount - 3}` : '')
   const close = useCallback(() => setOpen(false), [])
 
   const body = (
@@ -87,9 +88,13 @@ export function ConditionFilter({ sections, activeLabels, highlight, canReset, o
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => setOpen((prev) => !prev)}
-        className={['ui-btn ui-btn--secondary max-w-[min(14rem,60vw)]', highlight ?? activeCount > 0 ? 'ui-btn--active' : ''].join(' ')}
+        aria-label={`보기 조건: ${fullText}`}
+        title={fullText}
+        // .ui-btn이 flex:none이라 말줄임이 되도록 줄어들 수 있게 인라인으로 덮어쓴다(웹 최대 280px, 모바일은 줄 폭에 맞춤).
+        style={{ flex: '0 1 auto', minWidth: 0 }}
+        className={['ui-btn ui-btn--secondary max-w-full lg:max-w-[280px]', highlight ?? activeCount > 0 ? 'ui-btn--active' : ''].join(' ')}
       >
-        <SlidersIcon width={16} height={16} aria-hidden="true" />
+        <SlidersIcon width={16} height={16} aria-hidden="true" className="flex-none" />
         <span className="min-w-0 truncate">{buttonText}</span>
       </button>
       {open ? (
