@@ -1,9 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { ActivityHeatmap } from '../components/ActivityHeatmap'
-import { DotCompletionHost } from '../components/DotCompletionHost'
-import { HomeActivityCard } from '../components/HomeActivityCard'
 import { ConditionChips, ConditionFilter } from '../components/ConditionFilter'
 import { RANGE_LABEL, hobbySection, rangeSection } from '../lib/conditionSections'
 import { RECORD_ROW_HEIGHT_WEB_PX, RecordRow } from '../components/RecordRow'
@@ -17,11 +14,9 @@ import { PlusIcon, XIcon } from '../components/icons'
 import { useFilterBarQuery, resolveDateRange } from '../hooks/useFilterBarQuery'
 import { useFitPageSize, useStablePageOnResize } from '../hooks/useFitPageSize'
 import { useHobbies } from '../hooks/useHobbies'
-import { useActivityView } from '../hooks/useActivityView'
 import { useIsDesktop } from '../hooks/useIsDesktop'
-import { formatMonthDay, todayLocalDate } from '../lib/date'
+import { formatMonthDay } from '../lib/date'
 import { fetchRecords } from '../lib/records'
-import { fetchActivityMap } from '../lib/stats'
 
 const CARD_GAP_REM = 0.75
 
@@ -72,7 +67,6 @@ export function RecordsPage() {
       { replace: true },
     )
   }
-  const [activityView] = useActivityView()
   const filter = useFilterBarQuery()
   const { from, to } = resolveDateRange(filter.range)
 
@@ -216,8 +210,6 @@ export function RecordsPage() {
 
   const main = (
     <>
-      <MobileHeatmapCard hobbyId={filter.hobbyId} />
-
       {chipsRow}
 
       <ListPane
@@ -273,34 +265,19 @@ export function RecordsPage() {
     </>
   )
 
-  // 도트 보기는 데스크톱(폭 1024 이상)에서만 쓴다. 모바일은 숨겨 둔 채로도 도트 데이터를 부르지 않게 데스크톱일 때만 그린다.
-  const side = isDesktop ? (
-    <HomeActivityCard
-      fixedHeight
-      grass={<ActivityHeatmap weeks={52} fit hobbyId={filter.hobbyId} />}
-    />
-  ) : null
-
   const panelOpen = openId != null
 
   return (
     <div className="flex flex-col gap-4 lg:min-h-0 lg:flex-1">
       {toolbar}
-      <div className="flex flex-col gap-5 lg:min-h-0 lg:flex-1 lg:flex-row lg:items-stretch lg:gap-6">
+      <div className="flex flex-col gap-5 lg:min-h-0 lg:flex-1 lg:flex-row lg:items-stretch lg:gap-0">
         <div className="flex min-w-0 flex-col gap-5 lg:h-full lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:overflow-x-hidden lg:overscroll-contain scrollbar-thin-fade">{main}</div>
         {isDesktop ? (
-          // 오른쪽 열: 닫혀 있으면 활동 지도(약 28%), 열리면 기록 상세 패널(약 42%, 최소 420px)이 그 자리를 쓴다. 폭이 부드럽게 바뀐다.
+          // 오른쪽 열: 닫혀 있으면 폭 0(목록이 본문 전체를 쓴다), 기록을 누르면 상세 패널(약 42%, 최소 420px)이 밀려 나온다.
           <div
-            className="relative min-w-0 flex-none transition-[width] duration-[220ms] ease-out motion-reduce:transition-none"
-            style={{ width: panelOpen ? 'max(42%, 26.25rem)' : 'max(28%, 17.5rem)' }}
+            className="relative min-w-0 flex-none overflow-hidden transition-[width,margin] duration-[220ms] ease-out motion-reduce:transition-none"
+            style={{ width: panelOpen ? 'max(42%, 26.25rem)' : 0, marginLeft: panelOpen ? '1.5rem' : 0 }}
           >
-            <div
-              inert={panelOpen}
-              aria-hidden={panelOpen}
-              className={['transition-opacity duration-[220ms] ease-out motion-reduce:transition-none', panelOpen ? 'opacity-0' : 'opacity-100'].join(' ')}
-            >
-              {side}
-            </div>
             <section
               inert={!panelOpen}
               aria-hidden={!panelOpen}
@@ -336,43 +313,6 @@ export function RecordsPage() {
           </div>
         ) : null}
       </div>
-      {isDesktop && activityView === 'dot' ? <DotCompletionHost /> : null}
-    </div>
-  )
-}
-
-/**
- * S1 B-4단계: 모바일 기록 탭의 활동 지도는 항상 펼쳐 두지 않는다. 기본은 접힘(높이 44px 한 줄,
- * "올해 기록한 날 N일 · 지도 보기 ▾")이고 누르면 아래로 펼쳐진다(6개월/1년 토글은 펼친 안에서).
- */
-function MobileHeatmapCard({ hobbyId }: { hobbyId: number | null }) {
-  const [expanded, setExpanded] = useState(false)
-  const today = todayLocalDate()
-  const from = `${today.slice(0, 4)}-01-01`
-  const query = useQuery({
-    queryKey: ['stats', 'activity-map', 'this-year-count', from, today, hobbyId ?? null],
-    queryFn: () => fetchActivityMap({ from, to: today, hobbyId: hobbyId ?? undefined }),
-  })
-  const recordedDays = query.data?.length ?? 0
-
-  return (
-    <div className="rounded-2xl bg-surface lg:hidden">
-      <button
-        type="button"
-        onClick={() => setExpanded((prev) => !prev)}
-        aria-expanded={expanded}
-        className="flex min-h-11 w-full items-center justify-between gap-2 px-4 text-body-min font-medium text-ink"
-      >
-        <span>올해 기록한 날 {recordedDays}일</span>
-        <span aria-hidden="true" className="text-caption-min text-ink-2">
-          {expanded ? '지도 접기 ▴' : '지도 보기 ▾'}
-        </span>
-      </button>
-      {expanded ? (
-        <div className="px-4 pb-4">
-          <ActivityHeatmap weeks={52} toggle yearOnly hobbyId={hobbyId} />
-        </div>
-      ) : null}
     </div>
   )
 }
