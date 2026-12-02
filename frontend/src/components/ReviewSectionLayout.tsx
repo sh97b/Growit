@@ -8,7 +8,8 @@ import { Outlet } from 'react-router-dom'
  */
 export function ReviewSectionLayout() {
   return (
-    <div className="flex flex-col gap-4 lg:min-h-0 lg:flex-1">
+    // 모바일: 본문 틀(AppLayout)의 아래 여백 7rem은 FAB용인데 탭바는 본문 밖이라, 돌아보기 목록 아래가 텅 비어 보였다. 마지막 줄 아래 1.5rem(24px)만 남기고 줄인다.
+    <div className="flex flex-col gap-4 max-lg:-mb-[5.5rem] lg:min-h-0 lg:flex-1">
       <Outlet />
     </div>
   )
