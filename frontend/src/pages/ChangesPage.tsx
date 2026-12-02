@@ -349,10 +349,10 @@ export function ChangesPage() {
   const conditionNode = (
     <ConditionFilter
       sections={[conditionSection, periodSection]}
-      // 분야는 항상 하나 선택돼 있어 조건으로 세고, 초록 강조와 [모두 해제]는 기간이 기본(1주 전)이 아닐 때만 켠다.
+      // 분야와 비교 기간은 기본값(1주 전)일 때도 버튼에 항상 보이고, 초록 강조와 [모두 해제]는 기간이 기본(1주 전)이 아닐 때만 켠다.
       activeLabels={[
         hobbyOptions.find((option) => option.value === conditionSection.value)?.label ?? '분야',
-        ...conditionChips.map((chip) => chip.label.replace(/^비교: /, '')),
+        PERIODS.find((p) => p.value === compareTo)?.label ?? '',
       ]}
       highlight={conditionChips.length > 0}
       canReset={conditionChips.length > 0}
