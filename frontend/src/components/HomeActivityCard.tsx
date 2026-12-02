@@ -1,8 +1,9 @@
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
+import { useElementSize } from '../hooks/useElementSize'
 import { useActivityView } from '../hooks/useActivityView'
 import type { ActivityView } from '../lib/dots'
 import { ActivityHeatmap, HeatmapLegend } from './ActivityHeatmap'
-import { DotMenu, DotPanel } from './DotPanel'
+import { DotFooter, DotPanel } from './DotPanel'
 
 const OPTIONS: { value: ActivityView; label: string }[] = [
   { value: 'grass', label: '잔디' },
@@ -48,19 +49,29 @@ export function HomeActivityCard({
                 </button>
               ))}
             </div>
-            {view === 'dot' ? <DotMenu /> : null}
           </div>
         </div>
-        <div className="flex min-h-0 flex-1 flex-col">
+        {/* 보기 전환 때 내용이 150ms 부드럽게 나타난다(움직임 줄이기면 바로). */}
+        <div key={view} className="fade-150 flex min-h-0 flex-1 flex-col">
           {view === 'dot' ? <DotPanel fit /> : (grass ?? <ActivityHeatmap weeks={26} home />)}
         </div>
+        {view === 'dot' ? <DotFooter /> : null}
       </section>
     )
   }
 
+  // 모바일: 잔디와 도트가 같은 높이(잔디 카드 높이 기준)이고 도트 그림은 그 안에 맞춰 들어간다.
+  return <MobileActivityCard view={view} setView={setView} grass={grass} />
+}
+
+function MobileActivityCard({ view, setView, grass }: { view: ActivityView; setView: (view: ActivityView) => void; grass?: ReactNode }) {
+  const { ref, height } = useElementSize<HTMLDivElement>()
+  const [grassHeight, setGrassHeight] = useState<number | null>(null)
+  if (view === 'grass' && height > 0 && height !== grassHeight) setGrassHeight(height)
   return (
     <div className="flex flex-col gap-3 rounded-2xl bg-surface p-5">
-      <div className="flex items-center justify-end gap-2">
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="flex-none text-card-title">활동 지도</h2>
         <div className="ui-seg" role="group" aria-label="활동 지도 보기 방식">
           {OPTIONS.map((option) => (
             <button
@@ -77,9 +88,19 @@ export function HomeActivityCard({
             </button>
           ))}
         </div>
-        {view === 'dot' ? <DotMenu /> : null}
       </div>
-      {view === 'dot' ? <DotPanel /> : (grass ?? <ActivityHeatmap weeks={26} />)}
+      {view === 'dot' ? (
+        <div className="fade-150 flex min-h-0 flex-col" style={grassHeight ? { height: grassHeight } : undefined}>
+          <div className="flex min-h-0 flex-1 flex-col">
+            <DotPanel fit={!!grassHeight} />
+          </div>
+          <DotFooter />
+        </div>
+      ) : (
+        <div ref={ref} className="fade-150">
+          {grass ?? <ActivityHeatmap weeks={26} />}
+        </div>
+      )}
     </div>
   )
 }

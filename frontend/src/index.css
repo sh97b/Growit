@@ -1147,3 +1147,18 @@ button:focus-visible,
   background: color-mix(in srgb, var(--color-base) 14%, white);
   border-color: color-mix(in srgb, var(--color-base) 45%, white);
 }
+
+/* 활동 카드 보기 전환 때 내용이 150ms 부드럽게 나타난다. */
+.fade-150 {
+  animation: fade-150 150ms ease-out;
+}
+@keyframes fade-150 {
+  from {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fade-150 {
+    animation: none;
+  }
+}

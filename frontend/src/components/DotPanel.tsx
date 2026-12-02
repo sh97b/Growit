@@ -7,7 +7,6 @@ import { Dialog } from './Dialog'
 import { DotGridView } from './DotGridView'
 import { DotPicture } from './DotPicture'
 import { DotStartFlow } from './DotStartFlow'
-import { MoreIcon } from './icons'
 import { Loading } from './Loading'
 import { Note } from './Note'
 
@@ -25,36 +24,20 @@ function CollectionLink() {
   )
 }
 
-/** 작은 메뉴에서 "그만두기"를 고르면 한 번 더 물어본다. 그만둔 그림은 보관만 되고 화면에서는 사라진다. */
-/** 진행 중인 그림이 있을 때만 보이는 ⋯ 메뉴(도감 보기·그만두기). 활동 지도 카드 머리줄의 [잔디|도트] 옆에 둔다. */
-export function DotMenu() {
+/**
+ * 도트 보기일 때 카드 맨 아래에 두는 작은 텍스트 링크 한 줄(왼쪽 "도감 보기", 오른쪽 "그만두기"). 진행 중인 그림이 있을 때만 보인다.
+ * "그만두기"는 한 번 더 물어보고, 그만둔 그림은 보관만 되고 화면에서는 사라진다.
+ */
+export function DotFooter() {
   const query = useDotsCurrent()
   const goal = query.data?.goal
-  return goal ? <StopMenu goal={goal} /> : null
+  return goal ? <StopLinks goal={goal} /> : null
 }
 
-function StopMenu({ goal }: { goal: DotGoal }) {
-  const [menuOpen, setMenuOpen] = useState(false)
+function StopLinks({ goal }: { goal: DotGoal }) {
   const [confirming, setConfirming] = useState(false)
-  const rootRef = useRef<HTMLDivElement>(null)
   const stoppingRef = useRef(false)
   const stop = useStopDot()
-
-  useEffect(() => {
-    if (!menuOpen) return
-    const handlePointer = (event: MouseEvent) => {
-      if (!rootRef.current?.contains(event.target as Node)) setMenuOpen(false)
-    }
-    const handleKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setMenuOpen(false)
-    }
-    document.addEventListener('mousedown', handlePointer)
-    document.addEventListener('keydown', handleKey)
-    return () => {
-      document.removeEventListener('mousedown', handlePointer)
-      document.removeEventListener('keydown', handleKey)
-    }
-  }, [menuOpen])
 
   const closeConfirm = () => {
     stop.reset()
@@ -62,37 +45,17 @@ function StopMenu({ goal }: { goal: DotGoal }) {
   }
 
   return (
-    <div ref={rootRef} className="relative">
+    <div className="flex min-h-11 flex-none items-center justify-between">
+      <Link to="/dots/collection" className="inline-flex min-h-11 items-center t-cap font-medium text-ink-3 no-underline hover:text-ink-2">
+        도감 보기
+      </Link>
       <button
         type="button"
-        aria-label="도트 그림 메뉴"
-        aria-haspopup="true"
-        aria-expanded={menuOpen}
-        onClick={() => setMenuOpen((open) => !open)}
-        className="tap-min inline-flex items-center justify-center rounded-full text-ink-2 hover:bg-white"
+        onClick={() => setConfirming(true)}
+        className="inline-flex min-h-11 items-center t-cap font-medium text-ink-3 hover:text-ink-2"
       >
-        <MoreIcon width={20} height={20} />
+        그만두기
       </button>
-      {menuOpen ? (
-        <div className="absolute right-0 top-full z-10 mt-1 min-w-[9rem] rounded-xl border border-line-2 bg-white p-1 shadow-md">
-          <Link
-            to="/dots/collection"
-            className="tap-min flex w-full items-center rounded-lg px-3 text-left text-body-min text-ink no-underline hover:bg-surface"
-          >
-            도감 보기
-          </Link>
-          <button
-            type="button"
-            onClick={() => {
-              setMenuOpen(false)
-              setConfirming(true)
-            }}
-            className="tap-min flex w-full items-center rounded-lg px-3 text-left text-body-min text-ink hover:bg-surface"
-          >
-            그만두기
-          </button>
-        </div>
-      ) : null}
       {confirming ? (
         <Dialog onClose={closeConfirm} labelledBy={STOP_TITLE_ID}>
           <h2 id={STOP_TITLE_ID} className="font-serif t-section font-semibold">
@@ -259,7 +222,7 @@ function DotPanelBody({ onStart, fit, compact }: { onStart: () => void; fit: boo
         {!done && !tight ? (
           <p className="t-body text-ink-2">{shown.filledCount === 0 ? '기록한 날마다 한 칸씩 채워져요' : `완성까지 ${remaining}칸 남았어요`}</p>
         ) : null}
-        {roomy ? <CollectionLink /> : null}
+        {roomy && done ? <CollectionLink /> : null}
       </div>,
     )
   }
