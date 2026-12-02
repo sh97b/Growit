@@ -13,7 +13,7 @@ class PushPayloadsTest {
 			List.of(PushPayloads.TEST, PushPayloads.DAILY_REMINDER, PushPayloads.COACH_ARRIVAL);
 
 	@Test
-	void everyPayload_hasTitleAndBodyWithoutAppNameOrFrom() throws Exception {
+	void everyPayload_hasAppTitleAndBodyWithoutFrom() throws Exception {
 		for (PushPayloads.Payload payload : ALL) {
 			JsonNode json = new ObjectMapper().readTree(payload.json());
 			String title = json.path("title").asText();
@@ -21,8 +21,8 @@ class PushPayloadsTest {
 
 			assertThat(title).isNotBlank();
 			assertThat(body).isNotBlank();
-			assertThat(title).doesNotContain("Growit");
-			assertThat(title + body).doesNotContainIgnoringCase("from");
+			assertThat(title).isEqualTo("Growit");
+			assertThat(body).doesNotContainIgnoringCase("from");
 		}
 	}
 
