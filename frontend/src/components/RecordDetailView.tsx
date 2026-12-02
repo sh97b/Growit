@@ -3,7 +3,6 @@ import { Link, useNavigate } from 'react-router-dom'
 import { AiLabel } from './AiLabel'
 import { AiProgressCard } from './AiProgress'
 import { Button } from './Button'
-import { ChangeFeedbackRow } from './ChangeFeedbackRow'
 import { ChangeLabel, ChangeTexts } from './ChangeTexts'
 import { EvidenceChip } from './EvidenceChip'
 import { RecordTagsSection } from './RecordTagsSection'
@@ -228,7 +227,7 @@ function NeighborLink({ id, onOpenRecord, children }: { id: number; onOpenRecord
  * "아쉬워요" 안내 링크를 따로 두지 않는다. 같은 페이지 아래에 태그 맞아요/달라요·태그 고치기
  * 영역이 이미 보이므로, 저장 직후 화면과 달리 여기서 또 안내 링크를 만들면 중복이 된다.
  */
-function ChangeBlock({ record, analysis, compact }: { record: RecordDetail; analysis: RecordAnalysis; compact: boolean }) {
+function ChangeBlock({ analysis, compact }: { analysis: RecordAnalysis; compact: boolean }) {
   const change = analysis.change
   if (!change) return null
 
@@ -239,7 +238,6 @@ function ChangeBlock({ record, analysis, compact }: { record: RecordDetail; anal
       <div>
         <EvidenceChip record={change.evidence} />
       </div>
-      <ChangeFeedbackRow record={record} analysis={analysis} />
     </div>
   )
 }
@@ -340,7 +338,7 @@ function AnalysisBody({ record, aiEnabled, hideTags, collapseRelated }: { record
   return (
     <div className="flex flex-col gap-3">
       {analysis.title && !collapseRelated ? <h2 className="text-card-title">{analysis.title}</h2> : null}
-      <ChangeBlock record={record} analysis={analysis} compact={collapseRelated} />
+      <ChangeBlock analysis={analysis} compact={collapseRelated} />
       <RoadmapSuggestionCard record={record} />
       {analysis.nextAction ? <NextActionStatus record={record} action={analysis.nextAction} compact={collapseRelated} /> : null}
 
