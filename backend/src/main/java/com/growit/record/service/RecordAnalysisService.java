@@ -122,12 +122,30 @@ public class RecordAnalysisService {
 	static final List<String> REPORT_STYLE_PHRASES = List.of("알 수 있어요", "알 수 있습니다", "주목해요", "기억해요", "느껴져요",
 			"잘 드러", "과정이 보여", "점이에요", "기록이에요", "보여요");
 	static final String FALLBACK_SUPPORT_HARD = "힘든 날에도 기록을 남기셨군요. 오늘은 이걸로 충분해요. 고생하셨어요.";
-	static final String FALLBACK_SUPPORT_ACHIEVEMENT = "어려웠던 걸 해내셨군요. 대단해요.";
-	static final String FALLBACK_SUPPORT_GOOD = "오늘도 기록을 이어 가셨군요. 좋은 흐름이에요.";
-	static final String FALLBACK_SUPPORT_NORMAL = "오늘도 한 줄 남기셨네요. 이어 가는 것만으로 충분해요.";
+	/** 카드 종류(T14). NONE은 카드를 만들지 않는 경우라 change를 저장하지 않는다. */
+	static final String CARD_COMPARE = "COMPARE";
+	static final String CARD_STRENGTH = "STRENGTH";
+	static final String CARD_COMFORT = "COMFORT";
+	static final String CARD_NONE = "NONE";
+	/** 하드 규칙: 기록에 없는 숫자(change·support 문장). 한·두(1·2)는 낱말로 흔히 쓰여 검사하지 않는다. */
+	static final String NUMBER_CORRECTION = "기록에 없는 숫자를 썼어요. 기록에 적힌 숫자만 써요";
+	/** 하드 규칙: 기록을 읽어 주기만 하는 문장(RESTATE). */
+	static final String RESTATE_CORRECTION = "기록에 적힌 사실을 읽어 주기만 했어요. 기록에서 관찰되는 선택·습관 중 잘한 것 하나를 골라 왜 도움이 되는지 말하고, 해당하는 것이 없으면 change를 null로 해요";
+	static final String STYLE_RESTATE = "RESTATE";
+	/** 해석 표지: 기록에 없는 의미(도움·이유·방법)를 보태는 낱말. 하나라도 있으면 되풀이가 아니다. */
+	static final List<String> INTERPRETATION_MARKERS = List.of("덕분", "단서", "도움", "때문", "위해", "비교하기 쉬", "이어 가면", "방법",
+			"방식", "선택", "습관", "점이 좋");
+	/** 이전 기록과 같은 기준으로 비교하는 표지(change 유효 조건). */
+	static final List<String> COMPARISON_MARKERS = List.of("지난번", "이전", "보다", "늘", "줄", "풀렸", "더", "덜");
+	private static final java.util.regex.Pattern COMPARISON_FROM_TO = java.util.regex.Pattern.compile("에서 .{1,20}(으)?로");
+	/** 간이 어미·조사 제거용(긴 것부터). 의미 단어 비교에만 쓴다. */
+	private static final List<String> TOKEN_ENDINGS = List.of("하셨군요", "으셨군요", "셨군요", "했군요", "이에요", "예요", "했어요", "였어요",
+			"셨어요", "했다니", "습니다", "에서", "에게", "으로", "부터", "까지", "이나", "라고", "한테", "보다", "처럼", "군요", "네요",
+			"어요", "아요", "해요", "다니", "를", "을", "은", "는", "이", "가", "의", "도", "만", "에", "로", "와", "과", "고", "요", "다");
+	private static final java.util.regex.Pattern DIGITS = java.util.regex.Pattern.compile("\\d+");
 	private static final String PROMPT_RESOURCE_NAME = "record-analysis-system.txt";
 	/** prompts/record-analysis-system.txt의 내용을 바꿀 때마다 올린다. 저장된 결과가 어떤 지시문으로 만들어졌는지 추적하기 위해서다. */
-	static final int PROMPT_VERSION = 18;
+	static final int PROMPT_VERSION = 19;
 
 	private final ActivityRecordRepository activityRecordRepository;
 	private final HobbyRepository hobbyRepository;
@@ -213,7 +231,7 @@ public class RecordAnalysisService {
 			AiCallResult result = aiCallService.call(userId, AiResultType.ANALYSIS, systemPrompt, input.payload());
 			ValidationOutcome outcome = validateOutcome(result.content(), input.allowedHistoryIds(), result.model(),
 					input.recordId(), input.corpus(), input.roadmapItemIds(), input.payload().record(),
-					input.payload().hobby());
+					input.payload().hobby(), historyTextOf(input));
 			if (outcome.supportIssue() != null || outcome.textIssue() != null || outcome.nextActionMeta() != null
 					|| outcome.styleRule() != null) {
 				outcome = retryForSupport(userId, systemPrompt, input, outcome);
@@ -235,6 +253,10 @@ public class RecordAnalysisService {
 				log.warn("NEXT_ACTION_MISSING recordId={} cause={}", input.recordId(), cause);
 			}
 			analysis = outcome.supportIssue() == null ? outcome.analysis() : withFallbackSupport(outcome, input);
+			if (analysis.change() == null && isComfort(input.payload().record())) {
+				// 위로형은 카드를 비워 두지 않는다(AI가 change를 비웠을 때도 알아주는 말만 붙인다).
+				analysis = withComfortFallback(analysis, input);
+			}
 			if (analysis.change() == null || analysis.change().text() == null) {
 				String drop = outcome.changeDrop();
 				String cause = input.payload().context().isFirstRecord() && (drop == null || "AI_NULL".equals(drop))
@@ -287,7 +309,8 @@ public class RecordAnalysisService {
 		try {
 			AiCallResult result = aiCallService.call(userId, AiResultType.ANALYSIS, corrected, input.payload(), true);
 			second = validateOutcome(result.content(), input.allowedHistoryIds(), result.model(), input.recordId(),
-					input.corpus(), input.roadmapItemIds(), input.payload().record(), input.payload().hobby());
+					input.corpus(), input.roadmapItemIds(), input.payload().record(), input.payload().hobby(),
+					historyTextOf(input));
 		} catch (RuntimeException e) {
 			return first.overpraise() ? acceptedWithOverpraise(first, input) : first;
 		}
@@ -338,19 +361,43 @@ public class RecordAnalysisService {
 				outcome.styleRule(), outcome.nextActionDrop(), outcome.changeDrop());
 	}
 
+	/**
+	 * 재호출 뒤에도 support가 하드 규칙을 어겼을 때. 위로형만 대체 문장을 쓰고, 그 밖에는 일반 대체 문장 없이 support를 버린다
+	 * (달라진 점 text가 있으면 그것만 남기고, 없으면 카드를 만들지 않는다).
+	 */
 	private StoredAnalysis withFallbackSupport(ValidationOutcome outcome, AnalysisInput input) {
 		AnalysisRecordInput record = input.payload().record();
-		boolean hard = isHeavy(record);
-		String support = record.achievement() ? FALLBACK_SUPPORT_ACHIEVEMENT
-				: hard ? FALLBACK_SUPPORT_HARD
-				: "GOOD".equals(record.feelingDirection()) ? FALLBACK_SUPPORT_GOOD : FALLBACK_SUPPORT_NORMAL;
-		log.warn("SUPPORT_FALLBACK recordId={} achievement={} reason={}", input.recordId(), record.achievement(),
-				outcome.supportIssue());
 		StoredAnalysis a = outcome.analysis();
 		String text = a.change() == null ? null : a.change().text();
-		StoredChange change = new StoredChange(text, outcome.evidenceId(), support);
+		Long evidence = outcome.evidenceId() != null ? outcome.evidenceId() : input.recordId();
+		StoredChange change;
+		if (isComfort(record)) {
+			log.warn("SUPPORT_FALLBACK recordId={} reason=COMFORT issue={}", input.recordId(), outcome.supportIssue());
+			change = new StoredChange(text, evidence, FALLBACK_SUPPORT_HARD, text != null ? CARD_COMPARE : CARD_COMFORT);
+		} else {
+			log.warn("SUPPORT_FALLBACK recordId={} reason=NONE", input.recordId());
+			change = text != null ? new StoredChange(text, evidence, null, CARD_COMPARE) : null;
+		}
 		return new StoredAnalysis(a.title(), a.tags(), a.relatedRecordIds(), change, a.tagsFeedback(),
 				a.changeFeedback(), a.promptVersion(), a.model(), a.nextAction(), a.roadmapSuggestion());
+	}
+
+	private StoredAnalysis withComfortFallback(StoredAnalysis a, AnalysisInput input) {
+		log.warn("SUPPORT_FALLBACK recordId={} reason=COMFORT issue=NO_CARD", input.recordId());
+		StoredChange change = new StoredChange(null, input.recordId(), FALLBACK_SUPPORT_HARD, CARD_COMFORT);
+		return new StoredAnalysis(a.title(), a.tags(), a.relatedRecordIds(), change, a.tagsFeedback(),
+				a.changeFeedback(), a.promptVersion(), a.model(), a.nextAction(), a.roadmapSuggestion());
+	}
+
+	/** 이전 기록들의 본문·막힌 점·나아진 점을 한 덩어리로(change가 이전 기록 값을 담았는지 보는 자료). */
+	private static String historyTextOf(AnalysisInput input) {
+		StringBuilder text = new StringBuilder();
+		for (AnalysisHistoryItem item : input.payload().history()) {
+			text.append(' ').append(item.content() == null ? "" : item.content());
+			text.append(' ').append(item.difficulty() == null ? "" : item.difficulty());
+			text.append(' ').append(item.improvement() == null ? "" : item.improvement());
+		}
+		return text.toString().trim();
 	}
 
 	/** supportIssue가 null이 아니면 support가 규칙을 어긴 것이다(evidenceId는 그때 기본 문장을 붙일 근거 기록). */
@@ -472,12 +519,13 @@ public class RecordAnalysisService {
 	/** corpus가 null이면 낱말 포함 검사는 건너뛴다(품질 평가 하네스처럼 입력 전문이 없는 호출). */
 	StoredAnalysis validate(String rawJson, Set<Long> allowedHistoryIds, String model, Long recordId,
 			String corpus) {
-		return validateOutcome(rawJson, allowedHistoryIds, model, recordId, corpus, Set.of(), null, null).analysis();
+		return validateOutcome(rawJson, allowedHistoryIds, model, recordId, corpus, Set.of(), null, null, null).analysis();
 	}
 
+	/** historyText가 null이면 "이전 기록과 실제 비교했는지" 검사를 건너뛴다(입력 전문이 없는 호출). */
 	private ValidationOutcome validateOutcome(String rawJson, Set<Long> allowedHistoryIds, String model,
 			Long recordId, String corpus, Set<Long> roadmapItemIds, AnalysisRecordInput record,
-			AnalysisHobbyInput hobby) {
+			AnalysisHobbyInput hobby, String historyText) {
 		JsonNode node = aiResponseValidator.parse(rawJson);
 		aiResponseValidator.requireFields(node, "title", "tags", "relatedRecordIds");
 
@@ -490,7 +538,8 @@ public class RecordAnalysisService {
 			nextActionEvidenceIds.add(recordId);
 		}
 		lastChangeDrop.remove();
-		ChangeOutcome changeOutcome = sanitizeChange(node.path("change"), nextActionEvidenceIds, recordId, record);
+		ChangeOutcome changeOutcome = sanitizeChange(node.path("change"), nextActionEvidenceIds, recordId, record, corpus,
+				historyText);
 		String changeDrop = changeOutcome.change() == null || changeOutcome.change().text() == null
 				? lastChangeDrop.get() : null;
 		lastChangeDrop.remove();
@@ -579,11 +628,15 @@ public class RecordAnalysisService {
 		return result;
 	}
 
+	private static boolean isHardCode(String code) {
+		return "FORBIDDEN".equals(code) || "LENGTH".equals(code) || "NUMBER".equals(code) || "TARGET_SWITCH".equals(code)
+				|| STYLE_RESTATE.equals(code);
+	}
+
 	private ChangeOutcome sanitizeChange(JsonNode changeNode, Set<Long> allowedIds, Long recordId,
-			AnalysisRecordInput record) {
+			AnalysisRecordInput record, String corpus, String historyText) {
 		if (changeNode.isMissingNode() || changeNode.isNull() || !changeNode.isObject()) {
-			// 객체 자체가 없으면 근거 기록도 없어 기본 문장을 붙일 수 없다. 로그만 남긴다.
-			log.warn("SUPPORT_MISSING recordId={}", recordId);
+			// 카드를 만들지 않겠다는 응답(NONE)이거나 형식이 틀린 응답이다. 근거 기록이 없어 문장을 붙일 수 없다.
 			lastChangeDrop.set(changeNode.isObject() || changeNode.isMissingNode() || changeNode.isNull() ? "AI_NULL" : "DROPPED_FORMAT");
 			return new ChangeOutcome(null, null, null, false, null, null);
 		}
@@ -597,37 +650,152 @@ public class RecordAnalysisService {
 		}
 		long evidenceId = evidenceNode.asLong();
 		// 한쪽만 실패하면 그 필드만 버리고 나머지는 살린다.
-		String text = sanitizeChangeField(changeNode.path("text"), "change", CHANGE_TEXT_MAX, recordId, false, record);
-		String textReason = lastDropReason.get();
+		String text = sanitizeChangeField(changeNode.path("text"), "change", CHANGE_TEXT_MAX, recordId, false, record, corpus);
 		String textDropCode = lastFieldCode.get();
+		String textIssue = text == null && isHardCode(textDropCode) ? lastDropReason.get() : null;
+		if (text != null && record != null && historyText != null && !hasValidComparison(text, record, historyText)) {
+			// 이전 기록과 같은 기준으로 비교한 문장이 아니면 달라진 점으로 내지 않는다(되풀이를 변화로 표시하지 않기 위해).
+			log.warn("CHANGE_DROPPED recordId={} field=change reason=NO_COMPARISON length={}", recordId, text.length());
+			text = null;
+			textDropCode = "NO_COMPARISON";
+		}
 		if (text == null) {
 			lastChangeDrop.set(textDropCode != null ? "DROPPED_" + textDropCode : "AI_NULL");
 		}
-		String textIssue = text == null && textReason != null
-				&& (textReason.startsWith(UNGROUNDED_PREFIX) || "TARGET_SWITCH".equals(textDropCode)) ? textReason : null;
 		JsonNode supportNode = changeNode.path("support");
-		String support = sanitizeChangeField(supportNode, "support", SUPPORT_TEXT_MAX, recordId, true, record);
+		String support = sanitizeChangeField(supportNode, "support", SUPPORT_TEXT_MAX, recordId, true, record, corpus);
+		String supportCode = lastFieldCode.get();
 		String supportIssue = null;
 		if (support == null) {
-			supportIssue = lastDropReason.get() != null ? lastDropReason.get() : "support가 없음";
-			if (supportNode.isMissingNode() || supportNode.isNull()) {
-				log.warn("SUPPORT_MISSING recordId={}", recordId);
+			if (isHardCode(supportCode)) {
+				supportIssue = lastDropReason.get();
+			} else if (record != null && isComfort(record)) {
+				// 위로형만 support가 꼭 있어야 한다. 그 밖에는 없어도 카드(달라진 점만)가 된다.
+				supportIssue = lastDropReason.get() != null ? lastDropReason.get() : "support가 없음";
 			}
 		}
 		lastDropReason.remove();
-		boolean overpraise = false;
-		if (support != null && isOverpraise(support, record)) {
-			// 평범한 기록에 강한 칭찬: 문장은 살려 두고, 한 번 더 불러 보도록 이유만 남긴다.
-			supportIssue = OVERPRAISE_CORRECTION;
-			overpraise = true;
-		}
 		logSameEndingRun(recordId, text, support);
+		if (support != null) {
+			String rule = styleViolation(text, support);
+			if (rule != null) {
+				log.warn("STYLE_SOFT recordId={} rule={}", recordId, rule);
+			}
+			if (record != null && isOverpraise(support, record)) {
+				log.warn("STYLE_SOFT recordId={} rule=OVERPRAISE", recordId);
+			}
+		}
 		if (text == null && support == null) {
 			return new ChangeOutcome(null, supportIssue, evidenceId, false, textIssue, null);
 		}
-		String styleRule = support == null ? null : styleViolation(text, support);
-		return new ChangeOutcome(new StoredChange(text, evidenceId, support), supportIssue, evidenceId, overpraise,
-				textIssue, styleRule);
+		String kind = text != null ? CARD_COMPARE : record != null && isComfort(record) ? CARD_COMFORT : CARD_STRENGTH;
+		return new ChangeOutcome(new StoredChange(text, evidenceId, support, kind), supportIssue, evidenceId, false,
+				textIssue, null);
+	}
+
+	/**
+	 * change 유효 조건: 비교 표지(지난번·~보다·~에서 ~로·늘/줄/풀렸/더/덜)가 있고, 이전 기록에만 있는 값과 이번 기록에만 있는 값(숫자·낱말)을
+	 * 함께 담아야 한다. 이전 기록이 없으면(historyText가 빔) 비교할 수 없으므로 유효하지 않다.
+	 */
+	static boolean hasValidComparison(String text, AnalysisRecordInput record, String historyText) {
+		if (historyText == null || historyText.isBlank()) {
+			return false;
+		}
+		boolean marker = COMPARISON_MARKERS.stream().anyMatch(text::contains) || COMPARISON_FROM_TO.matcher(text).find();
+		if (!marker) {
+			return false;
+		}
+		String current = (record.content() == null ? "" : record.content()) + " " + record.allNotesText();
+		boolean previousValue = false;
+		boolean currentValue = false;
+		for (String token : meaningTokens(text)) {
+			boolean inHistory = looseContains(historyText, token);
+			boolean inCurrent = looseContains(current, token);
+			previousValue |= inHistory && !inCurrent;
+			currentValue |= inCurrent && !inHistory;
+		}
+		return previousValue && currentValue;
+	}
+
+	private static boolean looseContains(String source, String token) {
+		return source.contains(token) || (token.length() >= 3 && source.contains(token.substring(0, token.length() - 1)));
+	}
+
+	/** 조사·어미를 간이로 떼고 2글자 이상만 남긴 의미 단어들. */
+	static List<String> meaningTokens(String sentence) {
+		List<String> tokens = new ArrayList<>();
+		for (String raw : sentence.split("[^\\p{L}\\p{N}]+")) {
+			String token = raw;
+			for (String ending : TOKEN_ENDINGS) {
+				if (token.length() > ending.length() && token.endsWith(ending)) {
+					token = token.substring(0, token.length() - ending.length());
+					break;
+				}
+			}
+			if (token.length() >= 2) {
+				tokens.add(token);
+			}
+		}
+		return tokens;
+	}
+
+	/**
+	 * 재진술 검사(RESTATE): 어떤 문장이든 의미 단어의 70% 이상이 이번 기록 글에 이미 있고 해석 표지가 하나도 없으면 기록을 읽어 주기만 한 것이다.
+	 * 의미 단어가 2개 미만인 문장은 판단하지 않는다.
+	 */
+	static boolean restates(String support, AnalysisRecordInput record) {
+		String source = (record.content() == null ? "" : record.content()) + " " + record.allNotesText();
+		for (String part : support.split("(?<=[.!?])\\s*")) {
+			if (INTERPRETATION_MARKERS.stream().anyMatch(part::contains)) {
+				continue;
+			}
+			List<String> tokens = meaningTokens(part);
+			if (tokens.size() < 2) {
+				continue;
+			}
+			long inRecord = tokens.stream().filter(source::contains).count();
+			if (inRecord * 10 >= tokens.size() * 7L) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** 문장의 숫자 중 기록 글(본문·막힌 점·나아진 점·이전 기록)과 시간에 없고 그 숫자들의 차·합도 아닌 것을 하나 돌려준다. 1·2는 검사하지 않는다. */
+	static String unknownNumber(String value, String corpus, Integer minutes) {
+		java.util.Set<Long> allowedSet = new java.util.LinkedHashSet<>(numbersIn(corpus));
+		if (minutes != null) {
+			allowedSet.add(minutes.longValue());
+		}
+		List<Long> allowed = new ArrayList<>(allowedSet);
+		for (long number : numbersIn(value)) {
+			if (number <= 2 || allowedSet.contains(number)) {
+				continue;
+			}
+			boolean derived = false;
+			for (int i = 0; i < allowed.size(); i++) {
+				for (int j = i + 1; j < allowed.size(); j++) {
+					if (allowed.get(i) + allowed.get(j) == number || Math.abs(allowed.get(i) - allowed.get(j)) == number) {
+						derived = true;
+					}
+				}
+			}
+			if (!derived) {
+				return String.valueOf(number);
+			}
+		}
+		return null;
+	}
+
+	private static List<Long> numbersIn(String value) {
+		List<Long> numbers = new ArrayList<>();
+		java.util.regex.Matcher m = DIGITS.matcher(value);
+		while (m.find()) {
+			if (m.group().length() <= 9) {
+				numbers.add(Long.parseLong(m.group()));
+			}
+		}
+		return numbers;
 	}
 
 	/** 직전 sanitizeChangeField가 버린 이유를 교정 지시 문장으로 넘기는 용도(호출 스레드 안에서만 쓴다). */
@@ -645,9 +813,12 @@ public class RecordAnalysisService {
 	/** 직전 sanitizeNextAction이 nextAction을 버린 이유(MISSING·RANGE·META 등). NEXT_ACTION_MISSING 로그의 cause에 쓴다. */
 	private final ThreadLocal<String> lastNextActionDrop = new ThreadLocal<>();
 
-	/** 형식·길이·금지어·관찰체를 검사해 통과하면 다듬은 글을, 아니면 null을 준다(버릴 때마다 필드와 이유를 로그로 남긴다). */
+	/**
+	 * 하드 규칙(위반하면 null을 주고 재호출 대상): 형식·길이·금지어·대상 전환 서술(change)·기록에 없는 숫자·재진술(support).
+	 * 그 밖의 말투·인정 규칙은 소프트라서 STYLE_SOFT 로그만 남기고 글은 그대로 통과시킨다.
+	 */
 	private String sanitizeChangeField(JsonNode node, String field, int maxLength, Long recordId, boolean requireWarm,
-			AnalysisRecordInput record) {
+			AnalysisRecordInput record, String corpus) {
 		lastDropReason.remove();
 		lastFieldCode.remove();
 		if (node.isMissingNode() || node.isNull()) {
@@ -669,41 +840,50 @@ public class RecordAnalysisService {
 		if ("change".equals(field) && TARGET_SWITCH.matcher(value).find()) {
 			return dropField(recordId, field, "TARGET_SWITCH", node, value.length(), TARGET_SWITCH_CORRECTION);
 		}
+		if (record != null && corpus != null) {
+			String unknown = unknownNumber(value, corpus, record.minutes());
+			if (unknown != null) {
+				return dropField(recordId, field, "NUMBER", node, value.length(), NUMBER_CORRECTION + "(" + unknown + ")");
+			}
+		}
+		// 소프트 규칙: 로그만 남기고 통과시킨다(재호출·대체 문장에 쓰지 않는다).
 		// "좋아 보여요"처럼 따뜻한 표현 안에 든 "보여요"는 관찰체로 보지 않는다.
 		String styleTarget = value;
 		for (String warm : WARM_PHRASES) {
 			styleTarget = styleTarget.replace(warm, "");
 		}
 		if (requireWarm && (EMPHASIS_WORDS.stream().anyMatch(value::contains) || EMPHASIS_CHAM.matcher(value).find())) {
-			return dropField(recordId, field, "EMPHASIS", node, value.length(),
-					"강조어(" + String.join(", ", EMPHASIS_WORDS) + ", 참)를 씀");
+			softRule(recordId, field, "EMPHASIS");
 		}
 		final String checkedForStyle = styleTarget;
 		if (REPORT_STYLE_PHRASES.stream().anyMatch(checkedForStyle::contains)) {
-			return dropField(recordId, field, "STYLE", node, value.length(),
-					"관찰체·보고서체 표현(" + String.join(", ", REPORT_STYLE_PHRASES) + ")을 씀");
+			softRule(recordId, field, "REPORT_STYLE");
 		}
-		String ungrounded = ungroundedStem(value, record);
-		if (ungrounded != null) {
-			return dropField(recordId, field, "UNGROUNDED", node, value.length(),
-					UNGROUNDED_PREFIX + "(" + ungrounded + ")을 덧붙임. 이번 기록에 적힌 행동·상태·정도만 써요");
+		if (ungroundedStem(value, record) != null) {
+			softRule(recordId, field, "UNGROUNDED");
 		}
 		if (requireWarm && record != null && isComfort(record)) {
 			if (COMFORT_FORBIDDEN.stream().anyMatch(value::contains)) {
-				return dropField(recordId, field, "COMFORT_PRAISE", node, value.length(), COMFORT_CORRECTION);
+				softRule(recordId, field, "COMFORT_PRAISE");
+			} else if (COMFORT_REQUIRED.stream().noneMatch(value::contains)) {
+				softRule(recordId, field, "COMFORT_MISSING");
 			}
-			if (COMFORT_REQUIRED.stream().noneMatch(value::contains)) {
-				return dropField(recordId, field, "COMFORT_MISSING", node, value.length(), COMFORT_CORRECTION);
-			}
-		}
-		if (requireWarm && WARM_PHRASES.stream().noneMatch(value::contains)) {
-			return dropField(recordId, field, "NOT_WARM", node, value.length(),
-					"따뜻한 직접 표현(" + String.join(", ", WARM_PHRASES) + ") 중 하나가 없음");
 		}
 		if (requireWarm && record != null && record.achievement() && ACHIEVEMENT_RECOGNITION.stream().noneMatch(value::contains)) {
-			return dropField(recordId, field, "NO_RECOGNITION", node, value.length(), ACHIEVEMENT_CORRECTION);
+			softRule(recordId, field, "NO_RECOGNITION");
+		}
+		// 재진술은 하드: 기록을 읽어 주기만 한 문장은 카드로 내지 않는다(위로형은 그날 상태를 짚는 문장이라 검사하지 않는다).
+		if (requireWarm && record != null && !isComfort(record) && restates(value, record)) {
+			log.warn("STYLE_VIOLATION recordId={} rule={}", recordId, STYLE_RESTATE);
+			lastDropReason.set(RESTATE_CORRECTION);
+			lastFieldCode.set(STYLE_RESTATE);
+			return null;
 		}
 		return value;
+	}
+
+	private void softRule(Long recordId, String field, String rule) {
+		log.warn("STYLE_SOFT recordId={} field={} rule={}", recordId, field, rule);
 	}
 
 	/** 위로형 판정: 성취형이 아니고, 감정 방향이 힘듦이거나 막힌 점이 피곤·졸림·바쁨·시간 부족 같은 컨디션인 기록. */

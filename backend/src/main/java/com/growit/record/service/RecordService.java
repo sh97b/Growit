@@ -698,7 +698,8 @@ public class RecordService {
 					.findByIdAndUserId(stored.change().evidenceRecordId(), userId).orElse(null);
 			if (evidence != null) {
 				change = new RecordAnalysisChange(stored.change().text(), stored.change().support(),
-						new RecordRelatedRecord(evidence.getId(), evidence.getRecordDate(), evidence.getContent()));
+						new RecordRelatedRecord(evidence.getId(), evidence.getRecordDate(), evidence.getContent()),
+						stored.change().resolvedCardKind());
 			}
 		}
 

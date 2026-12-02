@@ -605,6 +605,24 @@ class RecordServiceTest {
 						e -> assertThat(e.getCode()).isEqualTo(ErrorCode.VALIDATION_ERROR));
 	}
 
+	@Test
+	void get_analysisChange_exposesCardKind_andLegacyResultsAreInterpreted() {
+		Long userId = createUser();
+		RecordService service = recordServiceWithAiEnabled();
+		Long hobbyId = createHobby(userId, "기타");
+		RecordResponse strength = service.create(userId, new RecordCreateRequest(hobbyId, LocalDate.now(), "연습했다", null, null, null, null));
+		RecordResponse legacy = service.create(userId, new RecordCreateRequest(hobbyId, LocalDate.now(), "또 연습했다", null, null, null, null));
+		activityRecordRepository.findById(strength.id()).orElseThrow().markAnalysisDone(
+				"{\"title\":\"제목\",\"tags\":[],\"relatedRecordIds\":[],\"change\":{\"text\":null,\"support\":\"단서가 돼요\","
+						+ "\"evidenceRecordId\":" + strength.id() + ",\"cardKind\":\"STRENGTH\"}}");
+		activityRecordRepository.findById(legacy.id()).orElseThrow().markAnalysisDone(
+				"{\"title\":\"제목\",\"tags\":[],\"relatedRecordIds\":[],\"change\":{\"text\":null,\"support\":\"괜찮아요\","
+						+ "\"evidenceRecordId\":" + legacy.id() + "}}");
+
+		assertThat(service.get(userId, strength.id()).analysis().change().cardKind()).isEqualTo("STRENGTH");
+		assertThat(service.get(userId, legacy.id()).analysis().change().cardKind()).isEqualTo("COMFORT");
+	}
+
 	private RecordResponse createdRecord(Long userId, RecordService service) {
 		Long hobbyId = createHobby(userId, "기타");
 		return service.create(userId, new RecordCreateRequest(hobbyId, LocalDate.now(), "연습했다", null, null, null, null));
