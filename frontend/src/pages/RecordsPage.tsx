@@ -121,7 +121,7 @@ export function RecordsPage() {
   // 다른 화면(변화 탭의 근거 등)에서 기록을 바로 열어 왔을 때, 왼쪽 목록도 그 기록이 있는 페이지로 옮겨 선택된 모습으로 보여 준다.
   // 서버에 순번 조회가 없어서, 그 기록보다 새 기록의 수로 페이지를 짐작하고(같은 날 순서 때문에 모자랄 수 있다) 안 보이면 다음 페이지를 최대 3번 더 본다.
   // 한 기록(openId)당 한 번만 한다 — 이미 찾았거나 처리한 기록은 이후 사용자가 페이지를 넘겨도 다시 끌어오지 않는다.
-  const locating = useRef<{ id: number; tries: number; done: boolean } | null>(null)
+  const locating = useRef<{ id: number; tries: number; done: boolean; estimated: boolean } | null>(null)
   const listItemIds = listQuery.data?.items.map((item) => item.id)
   useEffect(() => {
     if (openId == null || !listItemIds || listQuery.isPlaceholderData) return
@@ -129,12 +129,12 @@ export function RecordsPage() {
     if (state && state.id === openId && state.done) return
     if (listItemIds.includes(openId)) {
       // 줄 수 측정 전(기본 6줄)에 보인 것만으로는 끝내지 않는다 — 측정 뒤 줄 수가 바뀌면 다시 확인한다.
-      if (fitReady) locating.current = { id: openId, tries: 0, done: true }
+      if (fitReady) locating.current = { id: openId, tries: 0, done: true, estimated: true }
       return
     }
     if (filter.hasActiveFilter || filter.nextState != null) return
     if (state == null || state.id !== openId) {
-      const mine = { id: openId, tries: 0, done: false }
+      const mine = { id: openId, tries: 0, done: false, estimated: false }
       locating.current = mine
       void fetchRecord(openId)
         .then((record) => fetchRecords({ from: addDays(record.recordDate, 1), size: 1 }))
@@ -142,11 +142,15 @@ export function RecordsPage() {
           if (locating.current !== mine || mine.done) return
           const estimate = Math.floor(newer.totalCount / pageSize)
           // 짐작한 페이지가 지금 페이지와 같은데도 기록이 없으면 같은 날 순서 때문이므로 다음 페이지로 간다.
+          mine.estimated = true
           setPage((prev) => (estimate === prev ? prev + 1 : estimate))
         })
         .catch(() => {
           mine.done = true
         })
+    } else if (!state.estimated) {
+      // 페이지 짐작을 서버에서 받아 오는 중에는 다른 효과 실행으로 페이지를 건드리지 않는다.
+      return
     } else if (state.tries < 3) {
       state.tries += 1
       setPage((prev) => prev + 1)
