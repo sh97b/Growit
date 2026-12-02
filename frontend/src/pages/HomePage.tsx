@@ -14,6 +14,7 @@ import { Loading } from '../components/Loading'
 import { Note } from '../components/Note'
 import { RecentRecordsCard } from '../components/RecentRecordsCard'
 import { RecentWeekStrip } from '../components/RecentWeekStrip'
+import { TopicChips } from '../components/TopicChips'
 import { ChevronRightIcon, PlusIcon } from '../components/icons'
 import { useCurrentUser } from '../hooks/useCurrentUser'
 import { DotCompletionHost } from '../components/DotCompletionHost'
@@ -200,6 +201,9 @@ export function HomePage() {
                   <RecentWeekStrip home />
                   <HomeCoachCard autoStatus={autoStatus} dense />
                   <StatsTiles summary={summary} slim />
+                  <div className="home-hide-1">
+                    <TopicChips dense />
+                  </div>
                 </>
               ) : null}
             </div>
@@ -225,7 +229,7 @@ export function HomePage() {
         {/* Q1 1번: 기록이 1개 이상인 모든 상태에서 한 줄 기록 입력칸을 보여주고, 기록이 0개인 첫 사용 상태만 [첫 기록 쓰기]. */}
         {state === 'first' ? <FirstUseBoard /> : <QuickRecordInput />}
 
-        {/* S1 D-2단계: 모바일 순서는 인사말 → 한 줄 기록 → 최근 7일 → 최근 회고 카드 → 최근 기록 2개 → 활동 지도·통계. */}
+        {/* S1 D-2단계: 모바일 순서는 인사말 → 한 줄 기록 → 최근 7일 → 최근 회고 카드 → 최근 기록 2개 → 활동 지도·통계·주제. */}
         {state !== 'first' ? (
           <>
             <RecentWeekStrip />
@@ -234,6 +238,7 @@ export function HomePage() {
             <div className="flex flex-col gap-7">
               <HomeActivityCard />
               <StatsTiles summary={summary} />
+              <TopicChips />
             </div>
           </>
         ) : null}

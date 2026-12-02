@@ -394,7 +394,7 @@ select:focus-visible {
  * 웹 홈(폭 1024 이상) 연속 스케일. 열을 "뷰포트 − 헤더" 높이로 고정하고 container-type:size 로 만든 뒤,
  * 크기·여백·글자를 clamp(…cqh…)로 열 높이에 비례해 늘리고 줄인다(단계 전환 없음).
  * 남는 높이는 간격이 아니라 요소 크기(flex-grow 비율)에 배분하고, 형제 사이 간격은 20px를 넘지 않는다.
- * 홈 요소는 입력 박스·최근 기록 3개·활동 지도·회고 카드(+다음에 해 볼 일)·통계 5개이고, 높이가 넉넉하면(780px 이상) 요약을 3줄로 쓴다.
+ * 유일한 예외: 열이 아주 낮으면(520px 이하) 맨 마지막에 "자주 하는 주제"를 숨기고, 높이가 넉넉하면(780px 이상) 요약을 3줄로 쓴다.
  */
 @media (min-width: 1024px) {
   .home-col {
@@ -554,6 +554,11 @@ select:focus-visible {
 @container homecol (max-height: 599px) {
   .home-fit {
     --na-title-lines: 1;
+  }
+}
+@container homecol (max-height: 520px) {
+  .home-hide-1 {
+    display: none;
   }
 }
 
