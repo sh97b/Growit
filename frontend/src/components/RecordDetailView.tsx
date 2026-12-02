@@ -84,10 +84,23 @@ export function RecordDetailView({ recordId, variant = 'page', onDeleted, onOpen
   // 본문(메타·내용·감정·막힌 점·수정/삭제). tags는 태그 영역을 어디에 둘지(2열이면 이 안, 아니면 AI 정리 안) 정한다.
   const body = (tags: React.ReactNode) => (
     <div className="flex flex-col gap-3">
-      <span className="t-sub font-medium text-ink-2">
-        {formatMonthDay(record.recordDate)} · {hobbyName}
-        {record.minutes != null ? ` · ${record.minutes}분` : ''}
-      </span>
+      {/* 수정·삭제는 기록마다 위치가 달라지지 않게 맨 위 줄 오른쪽 끝에 고정한다. */}
+      <div className="flex items-center justify-between gap-3">
+        <span className="min-w-0 t-sub font-medium text-ink-2">
+          {formatMonthDay(record.recordDate)} · {hobbyName}
+          {record.minutes != null ? ` · ${record.minutes}분` : ''}
+        </span>
+        <div className="flex flex-none gap-2">
+          <Button type="button" variant="secondary" size="sm" onClick={() => navigate(`/records/${record.id}/edit`)}>
+            <PencilIcon width={16} height={16} />
+            수정
+          </Button>
+          <Button type="button" variant="secondary" size="sm" onClick={() => setConfirmingDelete(true)}>
+            <TrashIcon width={16} height={16} />
+            삭제
+          </Button>
+        </div>
+      </div>
       <p className="font-serif t-section leading-[1.7] whitespace-pre-wrap">{record.content}</p>
 
       {feelingLabel ? (
@@ -102,21 +115,10 @@ export function RecordDetailView({ recordId, variant = 'page', onDeleted, onOpen
           {record.improvement ? <NoteLine label="나아진 점" variant="topic" text={record.improvement} /> : null}
         </>
       ) : record.difficulty ? (
-        <NoteLine label="메모" variant="feel" text={record.difficulty} />
+        <NoteLine label="메모" variant="plain" text={record.difficulty} />
       ) : null}
 
       {tags}
-
-      <div className="flex gap-2 pt-1">
-        <Button type="button" variant="secondary" size="sm" onClick={() => navigate(`/records/${record.id}/edit`)}>
-          <PencilIcon width={16} height={16} />
-          수정
-        </Button>
-        <Button type="button" variant="secondary" size="sm" onClick={() => setConfirmingDelete(true)}>
-          <TrashIcon width={16} height={16} />
-          삭제
-        </Button>
-      </div>
     </div>
   )
 
@@ -181,27 +183,14 @@ export function RecordDetailView({ recordId, variant = 'page', onDeleted, onOpen
   const side = <div className="hidden lg:flex lg:flex-col lg:gap-4">{sideAnalysis}</div>
 
   if (panel) {
-    // 패널 컨테이너 폭이 640px 이상이면 2열(왼쪽: 본문·태그·수정/삭제, 오른쪽: AI 정리 — 비교 기록은 맨 아래 접힘), 미만이면 한 열.
+    // 한 열로 쌓는다(2열이면 AI 정리가 길 때 왼쪽이 비고 오른쪽만 길어졌다). 수정·삭제는 맨 위 줄에 고정.
     return (
-      <div className="@container">
-        <div className="flex flex-col gap-4 @min-[640px]:grid @min-[640px]:grid-cols-2 @min-[640px]:gap-x-5 @min-[640px]:gap-y-3">
-          <div className="flex min-w-0 flex-col gap-3">
-            {body(
-              <div className="hidden @min-[640px]:block">
-                <RecordTagsSection record={record} />
-              </div>,
-            )}
-            {deleteConfirm}
-          </div>
-          <div className="min-w-0">
-            <div className="flex flex-col gap-3 @min-[640px]:hidden">
-              <hr className="border-line" />
-              {analysisSection}
-            </div>
-            <div className="hidden flex-col gap-3 @min-[640px]:flex">{sideAnalysis}</div>
-          </div>
-          <div className="@min-[640px]:col-span-2">{neighbors}</div>
-        </div>
+      <div className="flex flex-col gap-4">
+        {body(null)}
+        {deleteConfirm}
+        <hr className="border-line" />
+        {analysisSection}
+        {neighbors}
       </div>
     )
   }
@@ -218,7 +207,7 @@ export function RecordDetailView({ recordId, variant = 'page', onDeleted, onOpen
 }
 
 /** 막힌 점·나아진 점·옛 메모 한 줄: 작은 색 라벨 + 내용. 라벨 색(호박·초록)만으로 구분하지 않고 글자도 함께 쓴다. */
-function NoteLine({ label, variant, text }: { label: string; variant: 'hard' | 'topic' | 'feel'; text: string }) {
+function NoteLine({ label, variant, text }: { label: string; variant: 'hard' | 'topic' | 'plain'; text: string }) {
   return (
     <p className="flex items-baseline gap-2 t-sub leading-[1.6] text-ink-2">
       <span className="flex-none">
