@@ -1030,4 +1030,111 @@ class RecordServiceTest {
 		assertThatThrownBy(() -> service.latestNextAction(1L, 99999L)).isInstanceOfSatisfying(ApiException.class,
 				e -> assertThat(e.getCode()).isEqualTo(ErrorCode.NOT_FOUND));
 	}
+
+	private RecordResponse createLegacy(RecordService service, Long userId, Long hobbyId, String difficulty) {
+		return service.create(userId, new RecordCreateRequest(hobbyId, LocalDate.now(), "연습했다", null, difficulty, null, null));
+	}
+
+	private RecordResponse createSplit(RecordService service, Long userId, Long hobbyId, String difficulty, String improvement) {
+		return service.create(userId, new RecordCreateRequest(hobbyId, LocalDate.now(), "연습했다", null, difficulty, null, null, null,
+				JsonNullable.of(improvement)));
+	}
+
+	@Test
+	void create_withImprovementKey_savesSplitNotesTrimmed() {
+		Long userId = createUser();
+		RecordService service = recordService();
+		Long hobbyId = createHobby(userId, "기타");
+
+		RecordResponse created = createSplit(service, userId, hobbyId, "  손가락이 늦어요  ", " 속도 60에서 끊기지 않았어요 ");
+
+		assertThat(created.notesSplit()).isTrue();
+		assertThat(created.difficulty()).isEqualTo("손가락이 늦어요");
+		assertThat(created.improvement()).isEqualTo("속도 60에서 끊기지 않았어요");
+	}
+
+	@Test
+	void create_withImprovementKeyBlankOrNull_stillMarksSplitAndStoresNull() {
+		Long userId = createUser();
+		RecordService service = recordService();
+		Long hobbyId = createHobby(userId, "기타");
+
+		RecordResponse blank = createSplit(service, userId, hobbyId, null, "   ");
+		RecordResponse nullValue = createSplit(service, userId, hobbyId, "  ", null);
+
+		assertThat(blank.notesSplit()).isTrue();
+		assertThat(blank.improvement()).isNull();
+		assertThat(nullValue.notesSplit()).isTrue();
+		assertThat(nullValue.difficulty()).isNull();
+	}
+
+	@Test
+	void create_withoutImprovementKey_keepsLegacyOneFieldNote() {
+		Long userId = createUser();
+		RecordService service = recordService();
+		Long hobbyId = createHobby(userId, "기타");
+
+		RecordResponse created = createLegacy(service, userId, hobbyId, "예전 한 칸 메모");
+
+		assertThat(created.notesSplit()).isFalse();
+		assertThat(created.improvement()).isNull();
+		assertThat(created.difficulty()).isEqualTo("예전 한 칸 메모");
+	}
+
+	@Test
+	void update_withImprovementKey_turnsOnSplitOnlyWhenKeyPresent() {
+		Long userId = createUser();
+		RecordService service = recordService();
+		Long hobbyId = createHobby(userId, "기타");
+		RecordResponse legacy = createLegacy(service, userId, hobbyId, "예전 메모");
+
+		RecordResponse oldStyle = service.update(userId, legacy.id(), new RecordUpdateRequest(null, null,
+				JsonNullable.undefined(), JsonNullable.of(30), JsonNullable.undefined(), JsonNullable.undefined(), null));
+		assertThat(oldStyle.notesSplit()).isFalse();
+		assertThat(oldStyle.difficulty()).isEqualTo("예전 메모");
+
+		RecordResponse split = service.update(userId, legacy.id(), new RecordUpdateRequest(null, null,
+				JsonNullable.undefined(), JsonNullable.undefined(), JsonNullable.of("막힌 점"), JsonNullable.undefined(), null,
+				JsonNullable.undefined(), JsonNullable.of("나아진 점")));
+		assertThat(split.notesSplit()).isTrue();
+		assertThat(split.difficulty()).isEqualTo("막힌 점");
+		assertThat(split.improvement()).isEqualTo("나아진 점");
+	}
+
+	@Test
+	void list_searchQuery_alsoMatchesImprovement() {
+		Long userId = createUser();
+		RecordService service = recordService();
+		Long hobbyId = createHobby(userId, "기타");
+		createSplit(service, userId, hobbyId, "느려요", "끊기지 않고 이어 쳤어요");
+
+		assertThat(service.list(userId, null, null, null, "이어 쳤", null, null).totalCount()).isEqualTo(1);
+		assertThat(service.list(userId, null, null, null, "없는말", null, null).totalCount()).isZero();
+		RecordSummaryResponse item = service.list(userId, null, null, null, "이어 쳤", null, null).items().get(0);
+		assertThat(item.improvement()).isEqualTo("끊기지 않고 이어 쳤어요");
+		assertThat(item.notesSplit()).isTrue();
+	}
+
+	@Test
+	void update_onlyImprovementChanged_triggersReanalysis() {
+		Long userId = createUser();
+		RecordService service = recordServiceWithAiEnabled();
+		Long hobbyId = createHobby(userId, "기타");
+		RecordResponse created = createSplit(service, userId, hobbyId, "막힘", "진전");
+		activityRecordRepository.findById(created.id()).orElseThrow()
+				.markAnalysisDone("{\"title\":\"기존\",\"tags\":[],\"relatedRecordIds\":[],\"change\":null,"
+						+ "\"tagsFeedback\":null,\"changeFeedback\":null}");
+		Mockito.clearInvocations(eventPublisher);
+
+		RecordResponse same = service.update(userId, created.id(), new RecordUpdateRequest(null, null, JsonNullable.undefined(),
+				JsonNullable.of(30), JsonNullable.of("막힘"), JsonNullable.undefined(), null, JsonNullable.undefined(),
+				JsonNullable.of("진전")));
+		assertThat(same.aiStatus()).isEqualTo(AiStatus.DONE);
+
+		RecordResponse changed = service.update(userId, created.id(), new RecordUpdateRequest(null, null,
+				JsonNullable.undefined(), JsonNullable.undefined(), JsonNullable.undefined(), JsonNullable.undefined(), null,
+				JsonNullable.undefined(), JsonNullable.of("새 진전")));
+		assertThat(changed.aiStatus()).isEqualTo(AiStatus.PENDING);
+		verify(eventPublisher).publishEvent(new RecordSavedEvent(changed.id(), userId));
+	}
 }

@@ -27,6 +27,7 @@ import com.growit.record.dto.RecordSummaryResponse;
 import com.growit.record.entity.AiStatus;
 import com.growit.record.entity.Feeling;
 import com.growit.record.service.RecordService;
+import com.growit.common.config.JacksonConfig;
 import java.time.LocalDate;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -34,9 +35,12 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 
+// 요청 JSON의 JsonNullable(improvement 키 있음/없음 구분)을 읽으려면 운영과 같은 모듈이 필요하다.
+@Import(JacksonConfig.class)
 @WebMvcTest(RecordController.class)
 @AutoConfigureMockMvc(addFilters = false)
 class RecordControllerTest {
@@ -174,5 +178,32 @@ class RecordControllerTest {
 						.content("{\"change\":\"HELPFUL\"}"))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.aiStatus", is("DONE")));
+	}
+
+	private static final String BASE_JSON = "\"hobbyId\":10,\"recordDate\":\"2026-10-28\",\"content\":\"연습\"";
+
+	private RecordCreateRequest captureCreate(String json) throws Exception {
+		given(currentUserProvider.getCurrentUserId()).willReturn(1L);
+		given(recordService.create(eq(1L), any())).willReturn(
+				new RecordResponse(1L, 10L, LocalDate.of(2026, 10, 28), "연습", null, null, null, false, AiStatus.SKIPPED, null, null, null));
+		mockMvc.perform(post("/api/records").contentType(MediaType.APPLICATION_JSON).content(json)).andExpect(status().isCreated());
+		org.mockito.ArgumentCaptor<RecordCreateRequest> captor = org.mockito.ArgumentCaptor.forClass(RecordCreateRequest.class);
+		org.mockito.Mockito.verify(recordService).create(eq(1L), captor.capture());
+		return captor.getValue();
+	}
+
+	@Test
+	void create_improvementKeyPresentEvenIfNull_isReportedPresent() throws Exception {
+		RecordCreateRequest request = captureCreate("{" + BASE_JSON + ",\"improvement\":null}");
+
+		org.assertj.core.api.Assertions.assertThat(request.improvement().isPresent()).isTrue();
+		org.assertj.core.api.Assertions.assertThat(request.improvement().get()).isNull();
+	}
+
+	@Test
+	void create_improvementKeyMissing_isReportedAbsent() throws Exception {
+		RecordCreateRequest request = captureCreate("{" + BASE_JSON + "}");
+
+		org.assertj.core.api.Assertions.assertThat(request.improvement() == null || !request.improvement().isPresent()).isTrue();
 	}
 }

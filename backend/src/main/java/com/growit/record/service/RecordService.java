@@ -187,9 +187,14 @@ public class RecordService {
 				request.recordDate(),
 				request.content(),
 				request.minutes(),
-				request.difficulty(),
+				normalizeNote(request.difficulty()),
 				request.feeling(),
 				request.isMilestone() != null && request.isMilestone());
+		// improvement 키가 있으면(null·빈 값 포함) 새 두 칸 요청이다. 키가 없는 옛 요청(오프라인 대기열 등)은 한 칸 메모로 둔다.
+		if (isPresent(request.improvement())) {
+			record.setImprovement(normalizeNote(request.improvement().get()));
+			record.setNotesSplit(true);
+		}
 		if (customFeeling != null) {
 			record.setCustomFeeling(customFeeling.getLabel(), customFeeling.getDirection());
 		}
@@ -202,7 +207,7 @@ public class RecordService {
 
 	/**
 	 * {@code minutes}·{@code difficulty}·{@code feeling}은 안 보내면 유지, null로 보내면 비운다(JsonNullable로 구분).
-	 * 재분석은 글 또는 막힌 점(difficulty)의 값이 실제로 달라졌을 때만 트리거한다. 시간·감정·태그·날짜·분야·isMilestone만
+	 * 재분석은 글·막힌 점(difficulty)·나아진 점(improvement) 중 하나의 값이 실제로 달라졌을 때만 트리거한다. 시간·감정·태그·날짜·분야·isMilestone만
 	 * 바뀌거나 같은 값을 다시 보낸 경우에는 기존 분석을 그대로 둔다.
 	 */
 	@Transactional
@@ -211,6 +216,7 @@ public class RecordService {
 		LocalDate previousDate = record.getRecordDate();
 		String previousContent = record.getContent();
 		String previousDifficulty = blankToNull(record.getDifficulty());
+		String previousImprovement = blankToNull(record.getImprovement());
 
 		if (request.hobbyId() != null) {
 			Hobby hobby = findOwnedHobby(userId, request.hobbyId());
@@ -236,7 +242,11 @@ public class RecordService {
 			record.setMinutes(minutes);
 		}
 		if (isPresent(request.difficulty())) {
-			record.setDifficulty(request.difficulty().get());
+			record.setDifficulty(normalizeNote(request.difficulty().get()));
+		}
+		if (isPresent(request.improvement())) {
+			record.setImprovement(normalizeNote(request.improvement().get()));
+			record.setNotesSplit(true);
 		}
 		if (isPresent(request.feeling())) {
 			record.setFeeling(request.feeling().get());
@@ -258,7 +268,8 @@ public class RecordService {
 		}
 
 		boolean analysisRelevantChange = !java.util.Objects.equals(previousContent, record.getContent())
-				|| !java.util.Objects.equals(previousDifficulty, blankToNull(record.getDifficulty()));
+				|| !java.util.Objects.equals(previousDifficulty, blankToNull(record.getDifficulty()))
+				|| !java.util.Objects.equals(previousImprovement, blankToNull(record.getImprovement()));
 		if (analysisRelevantChange) {
 			triggerAnalysis(record, userId);
 			publishIfPending(record, userId);
@@ -268,6 +279,11 @@ public class RecordService {
 		}
 
 		return toDetailResponse(record);
+	}
+
+	/** 앞뒤 공백을 정리하고 비면 null로 저장한다. */
+	private static String normalizeNote(String value) {
+		return value == null || value.isBlank() ? null : value.trim();
 	}
 
 	private static String blankToNull(String value) {
@@ -632,7 +648,8 @@ public class RecordService {
 				String pattern = "%" + escapeLikePattern(q).toLowerCase() + "%";
 				predicates.add(cb.or(
 						cb.like(cb.lower(root.get("content")), pattern, '\\'),
-						cb.like(cb.lower(root.get("difficulty")), pattern, '\\')));
+						cb.like(cb.lower(root.get("difficulty")), pattern, '\\'),
+						cb.like(cb.lower(root.get("improvement")), pattern, '\\')));
 			}
 			return cb.and(predicates.toArray(new Predicate[0]));
 		};
@@ -663,7 +680,8 @@ public class RecordService {
 				record.getFeelingLabel(),
 				record.getFeelingDirection(),
 				record.getAiStatus() == AiStatus.FAILED ? recordAnalysisService.failReasonOf(record.getAiAnalysis()) : null)
-				.withTags(recordAnalysisService.effectiveTags(record), recordAnalysisService.tagsSource(record));
+				.withTags(recordAnalysisService.effectiveTags(record), recordAnalysisService.tagsSource(record))
+				.withNotes(record.getImprovement(), record.isNotesSplit());
 	}
 
 	/** 근거·이어서 볼 기록 목록이 필요해 N+1 조회가 생기므로, 목록 응답에는 쓰지 않는다. */
@@ -715,6 +733,8 @@ public class RecordService {
 				record.getFeelingLabel(),
 				record.getFeelingDirection(),
 				recordAnalysisService.effectiveTags(record),
-				recordAnalysisService.tagsSource(record));
+				recordAnalysisService.tagsSource(record),
+				record.getImprovement(),
+				record.isNotesSplit());
 	}
 }
