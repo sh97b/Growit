@@ -92,10 +92,6 @@ export function RecordNewPage() {
         setDraftRestored(true)
         setMoreOpen(draft.minutes != null || draft.difficulty !== '' || draft.feeling != null)
       }
-    } else {
-      // 홈의 "자주 하는 주제" 칩에서 들어온 경우에만 미리 채운다. 임시 저장 초안이 있으면 초안이 우선.
-      const topic = searchParams.get('topic')
-      if (topic) setContent(`${topic}: `)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hobbiesLoading, recentQuery.isLoading, userLoading])
