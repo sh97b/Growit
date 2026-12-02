@@ -21,6 +21,7 @@ import com.growit.common.exception.ErrorCode;
 import com.growit.hobby.entity.Hobby;
 import com.growit.hobby.repository.HobbyRepository;
 import com.growit.record.entity.ActivityRecord;
+import com.growit.record.service.RecordTraits;
 import com.growit.record.repository.ActivityRecordRepository;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -60,7 +61,7 @@ public class CompareService {
 	private static final int EVIDENCE_SNIPPET_MAX = 40;
 	private static final Pattern NUMBER_PATTERN = Pattern.compile("\\d+");
 	/** prompts/ai-compare-system.txt를 바꿀 때마다, 또는 기준일 규칙처럼 저장된 결과의 모양이 바뀌면 올린다. */
-	static final int PROMPT_VERSION = 6;
+	static final int PROMPT_VERSION = 7;
 	private static final Set<String> VALID_COMPARE_TO = Set.of("1W", "2W", "1M", "3M");
 	/**
 	 * 금지어 A(능력·점수 단정, 평가 칭찬, 재촉·연속 압박): headline·good·gap·next 모두에 적용한다.
@@ -184,8 +185,8 @@ public class CompareService {
 		boolean anchoredToLatest = basis.anchoredToLatest();
 
 		String cacheKey = CacheKeys.sha256(PROMPT_VERSION + "|COMPARE|" + hobby.getId()
-				+ "|" + past.getId() + ":" + past.getUpdatedAt()
-				+ "|" + current.getId() + ":" + current.getUpdatedAt());
+				+ "|" + CacheKeys.recordStamp(past)
+				+ "|" + CacheKeys.recordStamp(current));
 
 		AiResult existing = aiResultRepository.findByUserIdAndCacheKey(userId, cacheKey).orElse(null);
 		if (existing != null) {
@@ -333,7 +334,8 @@ public class CompareService {
 
 	private ComparePayloadRecord toPayloadRecord(ActivityRecord record) {
 		return new ComparePayloadRecord(record.getId(), record.getRecordDate().toString(),
-				truncate(record.getContent(), CONTENT_MAX), truncate(record.getDifficulty(), DIFFICULTY_MAX));
+				truncate(record.getContent(), CONTENT_MAX), truncate(record.getDifficulty(), DIFFICULTY_MAX),
+				RecordTraits.improvementOf(record) == null ? null : truncate(RecordTraits.improvementOf(record), DIFFICULTY_MAX));
 	}
 
 	private StoredCompareResult validate(String rawJson, Long pastId, Long currentId) {
@@ -634,6 +636,7 @@ public class CompareService {
 		for (ActivityRecord record : List.of(past, current)) {
 			content.addAll(numbersIn(record.getContent()));
 			content.addAll(numbersIn(record.getDifficulty()));
+			content.addAll(numbersIn(record.getImprovement()));
 			if (record.getMinutes() != null) {
 				content.add(record.getMinutes());
 			}

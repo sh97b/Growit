@@ -247,7 +247,7 @@ class RecordAnalysisServiceTest {
 		service(enabledProperties()).analyze(current.getId(), 1L);
 
 		ActivityRecord result = activityRecordRepository.findById(current.getId()).orElseThrow();
-		assertThat(result.getAiAnalysis()).contains("\"promptVersion\":16").contains("\"model\":\"model\"");
+		assertThat(result.getAiAnalysis()).contains("\"promptVersion\":17").contains("\"model\":\"model\"");
 	}
 
 	@Test
@@ -919,9 +919,9 @@ class RecordAnalysisServiceTest {
 	}
 
 	@Test
-	void change_promptVersionIsSixteenAndOldSingleSentenceResultsStillRead() {
+	void change_promptVersionIsSeventeenAndOldSingleSentenceResultsStillRead() {
 		ActivityRecord result = analyzeWithChange("전환을 이어 쳤어요.", "이어 간 게 멋져요.", true);
-		assertThat(result.getAiAnalysis()).contains("\"promptVersion\":16");
+		assertThat(result.getAiAnalysis()).contains("\"promptVersion\":17");
 
 		StoredAnalysis old = service(enabledProperties()).readJson("{\"title\":\"예전\",\"tags\":[],"
 				+ "\"relatedRecordIds\":[],\"change\":{\"text\":\"지난번엔 끊겼는데 오늘은 이어 쳤어요\",\"evidenceRecordId\":1},"
@@ -1807,5 +1807,81 @@ org.mockito.Mockito.clearInvocations(aiChatClient);
 				metaBody(change, metaAction("그 5쪽을 메모해 봐요", 5)), metaBody(change, metaAction("그 5쪽을 정리해 봐요", 5)));
 		assertThat(logs).anyMatch(l -> l.contains("NEXT_ACTION_MISSING") && l.contains("cause=DROPPED_META"));
 		assertThat(logs).noneMatch(l -> l.startsWith("NEXT_ACTION_MISSING") && l.contains("5쪽"));
+	}
+
+	private ActivityRecord splitRecord(String difficulty, String improvement, Feeling feeling) {
+		ActivityRecord record = pendingRecord("F 코드를 쳤다", difficulty, feeling);
+		record.setImprovement(improvement);
+		record.setNotesSplit(true);
+		return activityRecordRepository.save(record);
+	}
+
+	@Test
+	void nt_splitRecord_sendsDifficultyAndImprovementSeparately_withoutNote() {
+		ActivityRecord current = splitRecord("새끼손가락이 늦게 올라가요", "속도 60에서 끊기지 않았어요", Feeling.NEUTRAL);
+		stubAiResponse(BASE + "\"nextAction\":null}");
+
+		service(enabledProperties()).analyze(current.getId(), 1L);
+
+		assertThat(capturedUserPrompt())
+				.contains("\"difficulty\":\"새끼손가락이 늦게 올라가요\"")
+				.contains("\"improvement\":\"속도 60에서 끊기지 않았어요\"")
+				.doesNotContain("\"note\"");
+	}
+
+	@Test
+	void nt_legacyRecord_sendsSingleNoteOnly() {
+		ActivityRecord current = pendingRecord("F 코드를 쳤다", "예전 한 칸 메모", Feeling.NEUTRAL);
+		stubAiResponse(BASE + "\"nextAction\":null}");
+
+		service(enabledProperties()).analyze(current.getId(), 1L);
+
+		assertThat(capturedUserPrompt()).contains("\"note\":\"예전 한 칸 메모\"")
+				.doesNotContain("\"improvement\"")
+				.doesNotContain("\"difficulty\":\"예전");
+	}
+
+	@Test
+	void nt_achievementJudgement_improvementOrOvercome_butNotDifficultyAloneOrHard() {
+		// 나아진 점이 있으면 감정이 좋음·보통이어도 성취형, 힘듦이면 아니다.
+		assertThat(RecordAnalysisService.isAchievement("F 코드를 쳤다", "속도 60에서 끊기지 않았어요", null, "GOOD")).isTrue();
+		assertThat(RecordAnalysisService.isAchievement("F 코드를 쳤다", "속도 60에서 끊기지 않았어요", null, "NEUTRAL")).isTrue();
+		assertThat(RecordAnalysisService.isAchievement("F 코드를 쳤다", "속도 60에서 끊기지 않았어요", null, "HARD")).isFalse();
+		// 막힌 점만 있는 두 칸 기록(improvement 없음, note 없음)은 감정이 좋아도 성취형이 아니다.
+		assertThat(RecordAnalysisService.isAchievement("F 코드를 쳤다", null, null, "GOOD")).isFalse();
+		assertThat(RecordAnalysisService.isAchievement("F 코드를 쳤다", "  ", null, "GOOD")).isFalse();
+		// 본문 극복 표현(힘듦이 아닐 때)
+		String phrase = RecordAnalysisService.OVERCOME_PHRASES.get(0);
+		assertThat(RecordAnalysisService.isAchievement("오늘은 " + phrase + " 쳤다", null, null, "NEUTRAL")).isTrue();
+		assertThat(RecordAnalysisService.isAchievement("오늘은 " + phrase + " 쳤다", null, null, "HARD")).isFalse();
+		// 옛 한 칸 메모는 기존 규칙 그대로(메모 + 감정 좋음 = 성취형)
+		assertThat(RecordAnalysisService.isAchievement("F 코드를 쳤다", null, "손가락이 아프다", "GOOD")).isTrue();
+		assertThat(RecordAnalysisService.isAchievement("F 코드를 쳤다", null, "손가락이 아프다", "NEUTRAL")).isFalse();
+	}
+
+	@Test
+	void nt_traits_splitUsesImprovement_legacyUsesNote() {
+		ActivityRecord split = splitRecord("느려요", "끊기지 않았어요", Feeling.NEUTRAL);
+		ActivityRecord splitDifficultyOnly = splitRecord("느려요", null, Feeling.PROUD);
+		ActivityRecord legacy = pendingRecord("F 코드를 쳤다", "손가락이 아프다", Feeling.PROUD);
+
+		assertThat(RecordTraits.isAchievement(split)).isTrue();
+		assertThat(RecordTraits.isAchievement(splitDifficultyOnly)).isFalse();
+		assertThat(RecordTraits.isAchievement(legacy)).isTrue();
+	}
+
+	@Test
+	void nt_comfortJudgement_splitDifficultyOnly_goodFeelingIsNormal_conditionOrHardIsComfort() {
+		AnalysisRecordInput plain = new AnalysisRecordInput("d", "c", "전환이 느렸다", "f", 5, 1L, "GOOD", false, null, null);
+		AnalysisRecordInput tired = new AnalysisRecordInput("d", "c", "졸렸다", "f", 5, 1L, "GOOD", false, null, null);
+		AnalysisRecordInput hard = new AnalysisRecordInput("d", "c", "전환이 느렸다", "f", 5, 1L, "HARD", false, null, null);
+		AnalysisRecordInput withImprovement = new AnalysisRecordInput("d", "c", "졸렸다", "f", 5, 1L, "GOOD", true, "끊기지 않았어요", null);
+		AnalysisRecordInput legacyTired = new AnalysisRecordInput("d", "c", null, "f", 5, 1L, "NEUTRAL", false, null, "졸렸다");
+
+		assertThat(RecordAnalysisService.isComfort(plain)).isFalse();
+		assertThat(RecordAnalysisService.isComfort(tired)).isTrue();
+		assertThat(RecordAnalysisService.isComfort(hard)).isTrue();
+		assertThat(RecordAnalysisService.isComfort(withImprovement)).isFalse();
+		assertThat(RecordAnalysisService.isComfort(legacyTired)).isTrue();
 	}
 }

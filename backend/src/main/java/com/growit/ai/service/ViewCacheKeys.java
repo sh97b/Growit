@@ -7,6 +7,7 @@ import com.growit.ai.dto.CompareRecordCard;
 import com.growit.common.exception.ApiException;
 import com.growit.common.exception.ErrorCode;
 import com.growit.record.entity.ActivityRecord;
+import com.growit.record.service.RecordTraits;
 import com.growit.record.repository.ActivityRecordRepository;
 import java.util.ArrayList;
 import java.util.List;
@@ -30,14 +31,15 @@ final class ViewCacheKeys {
 	static String recordsFingerprint(List<ActivityRecord> records) {
 		return records.stream()
 				.sorted((a, b) -> Long.compare(a.getId(), b.getId()))
-				.map(r -> r.getId() + ":" + r.getUpdatedAt())
+				.map(CacheKeys::recordStamp)
 				.collect(Collectors.joining(","));
 	}
 
 	static List<ViewPayloadRecord> toPayloadRecords(List<ActivityRecord> records) {
 		return records.stream()
 				.map(r -> new ViewPayloadRecord(r.getId(), r.getRecordDate().toString(),
-						truncate(r.getContent(), CONTENT_MAX), truncate(r.getDifficulty(), DIFFICULTY_MAX)))
+						truncate(r.getContent(), CONTENT_MAX), truncate(r.getDifficulty(), DIFFICULTY_MAX),
+						RecordTraits.improvementOf(r) == null ? null : truncate(RecordTraits.improvementOf(r), DIFFICULTY_MAX)))
 				.toList();
 	}
 

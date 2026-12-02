@@ -24,6 +24,7 @@ import com.growit.hobby.entity.Hobby;
 import com.growit.hobby.repository.HobbyRepository;
 import com.growit.notification.service.NotificationSchedulerService;
 import com.growit.record.entity.ActivityRecord;
+import com.growit.record.service.RecordTraits;
 import com.growit.record.repository.ActivityRecordRepository;
 import com.growit.user.repository.UserRepository;
 import java.time.LocalDate;
@@ -67,7 +68,7 @@ public class CoachService {
 	private static final int ACTION_REASON_MAX = 200;
 	private static final String PROMPT_RESOURCE_NAME = "ai-coach-system.txt";
 	/** prompts/ai-coach-system.txt를 바꿀 때마다 올린다. */
-	static final int PROMPT_VERSION = 4;
+	static final int PROMPT_VERSION = 5;
 	private static final List<String> FORBIDDEN_WORDS =
 			List.of("실력", "늘었", "향상", "잘했", "훌륭", "대단", "점수", "순위", "반드시", "오늘 안에");
 	/** 질문·방향 후보에는 재촉하는 말도 막는다(다음 행동은 기록 직후의 "다음에 해 볼 일"이 맡는다). */
@@ -149,7 +150,7 @@ public class CoachService {
 		String cacheKey = CacheKeys.sha256(PROMPT_VERSION + "|COACH|" + (hobby == null ? "ALL" : hobby.getId())
 				+ "|" + start + "|" + today + "|"
 				+ inputRecords.stream().sorted(Comparator.comparing(ActivityRecord::getId))
-						.map(r -> r.getId() + ":" + r.getUpdatedAt()).reduce("", (a, b) -> a + "," + b));
+						.map(CacheKeys::recordStamp).reduce("", (a, b) -> a + "," + b));
 
 		AiResult existing = aiResultRepository.findByUserIdAndCacheKey(userId, cacheKey).orElse(null);
 		if (existing != null) {
@@ -169,7 +170,8 @@ public class CoachService {
 
 		List<ComparePayloadRecord> payloadRecords = inputRecords.stream()
 				.map(r -> new ComparePayloadRecord(r.getId(), r.getRecordDate().toString(),
-						truncate(r.getContent(), CONTENT_MAX), truncate(r.getDifficulty(), DIFFICULTY_MAX)))
+						truncate(r.getContent(), CONTENT_MAX), truncate(r.getDifficulty(), DIFFICULTY_MAX),
+						RecordTraits.improvementOf(r) == null ? null : truncate(RecordTraits.improvementOf(r), DIFFICULTY_MAX)))
 				.toList();
 
 		CoachPayload payload = new CoachPayload(mode, hobbies, (int) daysSinceLastRecord, payloadRecords);
@@ -250,7 +252,7 @@ public class CoachService {
 
 		String cacheKey = CacheKeys.sha256(PROMPT_VERSION + "|AUTO_COACH|ALL|" + start + "|" + end + "|"
 				+ inputRecords.stream().sorted(Comparator.comparing(ActivityRecord::getId))
-						.map(r -> r.getId() + ":" + r.getUpdatedAt()).reduce("", (a, b) -> a + "," + b));
+						.map(CacheKeys::recordStamp).reduce("", (a, b) -> a + "," + b));
 
 		AiResult existingCache = aiResultRepository.findByUserIdAndCacheKey(userId, cacheKey).orElse(null);
 		if (existingCache != null) {
@@ -262,7 +264,8 @@ public class CoachService {
 			List<ComparePayloadHobby> hobbies = distinctHobbies(userId, inputRecords);
 			List<ComparePayloadRecord> payloadRecords = inputRecords.stream()
 					.map(r -> new ComparePayloadRecord(r.getId(), r.getRecordDate().toString(),
-							truncate(r.getContent(), CONTENT_MAX), truncate(r.getDifficulty(), DIFFICULTY_MAX)))
+							truncate(r.getContent(), CONTENT_MAX), truncate(r.getDifficulty(), DIFFICULTY_MAX),
+						RecordTraits.improvementOf(r) == null ? null : truncate(RecordTraits.improvementOf(r), DIFFICULTY_MAX)))
 					.toList();
 			CoachPayload payload = new CoachPayload(mode, hobbies, (int) daysSinceLastRecord, payloadRecords);
 
@@ -472,6 +475,9 @@ public class CoachService {
 			corpus.append(record.getContent()).append(' ');
 			if (record.getDifficulty() != null) {
 				corpus.append(record.getDifficulty()).append(' ');
+			}
+			if (record.getImprovement() != null) {
+				corpus.append(record.getImprovement()).append(' ');
 			}
 		}
 		return corpus.toString();
@@ -723,7 +729,8 @@ public class CoachService {
 
 		List<ComparePayloadRecord> payloadRecords = evidenceRecords.stream()
 				.map(r -> new ComparePayloadRecord(r.getId(), r.getRecordDate().toString(),
-						truncate(r.getContent(), CONTENT_MAX), truncate(r.getDifficulty(), DIFFICULTY_MAX)))
+						truncate(r.getContent(), CONTENT_MAX), truncate(r.getDifficulty(), DIFFICULTY_MAX),
+						RecordTraits.improvementOf(r) == null ? null : truncate(RecordTraits.improvementOf(r), DIFFICULTY_MAX)))
 				.toList();
 		SimplifyPayload payload = new SimplifyPayload(original.title(), original.minutes(), original.reason(),
 				payloadRecords);

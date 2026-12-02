@@ -122,7 +122,7 @@ public class RecordAnalysisService {
 	static final String FALLBACK_SUPPORT_NORMAL = "오늘도 한 줄 남기셨네요. 이어 가는 것만으로 충분해요.";
 	private static final String PROMPT_RESOURCE_NAME = "record-analysis-system.txt";
 	/** prompts/record-analysis-system.txt의 내용을 바꿀 때마다 올린다. 저장된 결과가 어떤 지시문으로 만들어졌는지 추적하기 위해서다. */
-	static final int PROMPT_VERSION = 16;
+	static final int PROMPT_VERSION = 17;
 
 	private final ActivityRecordRepository activityRecordRepository;
 	private final HobbyRepository hobbyRepository;
@@ -335,8 +335,7 @@ public class RecordAnalysisService {
 
 	private StoredAnalysis withFallbackSupport(ValidationOutcome outcome, AnalysisInput input) {
 		AnalysisRecordInput record = input.payload().record();
-		boolean hard = "HARD".equals(record.feelingDirection())
-				|| (record.difficulty() != null && !record.difficulty().isBlank());
+		boolean hard = isHeavy(record);
 		String support = record.achievement() ? FALLBACK_SUPPORT_ACHIEVEMENT
 				: hard ? FALLBACK_SUPPORT_HARD
 				: "GOOD".equals(record.feelingDirection()) ? FALLBACK_SUPPORT_GOOD : FALLBACK_SUPPORT_NORMAL;
@@ -391,20 +390,28 @@ public class RecordAnalysisService {
 		List<ActivityRecord> history = activityRecordRepository.findPrevious(userId, record.getHobbyId(),
 				record.getRecordDate(), record.getId(), PageRequest.of(0, HISTORY_LIMIT));
 
+		// 두 칸 기록은 막힌 점·나아진 점을 따로, 옛 한 칸 기록은 note 하나로 넘긴다.
+		boolean legacyNote = RecordTraits.isLegacyNote(record);
+		String hardPoint = legacyNote ? null : blankToNull(record.getDifficulty());
+		String note = legacyNote ? blankToNull(record.getDifficulty()) : null;
+		String improvement = RecordTraits.improvementOf(record);
 		AnalysisRecordInput recordInput = new AnalysisRecordInput(
 				record.getRecordDate().toString(),
 				record.getContent(),
-				record.getDifficulty(),
+				hardPoint,
 				// 직접 추가한 감정의 이름은 길이가 8자로 제한된 "자료"로만 넘긴다(지시로 읽히지 않게 프롬프트의 사용자 글 규칙을 따른다)
 				feelingText(record),
 				record.getMinutes(),
 				record.getId(),
 				feelingDirectionOf(record),
-				isAchievement(record.getContent(), record.getDifficulty(), feelingDirectionOf(record)));
+				isAchievement(record.getContent(), improvement, note, feelingDirectionOf(record)),
+				improvement,
+				note);
 		List<AnalysisHistoryItem> historyItems = history.stream()
 				.map(h -> new AnalysisHistoryItem(h.getId(), h.getRecordDate().toString(),
 						truncate(h.getContent(), HISTORY_CONTENT_MAX),
-						truncate(h.getDifficulty(), HISTORY_DIFFICULTY_MAX)))
+						truncate(h.getDifficulty(), HISTORY_DIFFICULTY_MAX),
+						truncate(RecordTraits.improvementOf(h), HISTORY_DIFFICULTY_MAX)))
 				.toList();
 		List<ActivityRecord> previousOfUser = activityRecordRepository.findPreviousOfUser(userId,
 				record.getRecordDate(), record.getId(), PageRequest.of(0, 1));
@@ -696,16 +703,27 @@ public class RecordAnalysisService {
 			return false;
 		}
 		return "HARD".equals(record.feelingDirection())
-				|| LOW_CONDITION_WORDS.stream().anyMatch(nullSafe(record.difficulty())::contains);
+				|| LOW_CONDITION_WORDS.stream().anyMatch(record.hardText()::contains);
 	}
 
 	/** 성취형 판정: (막힌 점이 있고 감정 방향이 좋음) 또는 (본문에 극복 표현). 감정 방향이 힘듦이면 어느 쪽이든 성취형이 아니다(위로형 유지). */
 	static boolean isAchievement(String content, String difficulty, String feelingDirection) {
+		return isAchievement(content, null, difficulty, feelingDirection);
+	}
+
+	/**
+	 * 성취형 판정(감정 방향이 힘듦이면 어느 쪽이든 아니다): ① 나아진 점(improvement)을 적었다 ② 본문에 극복 표현이 있다
+	 * ③ 옛 한 칸 메모(legacyNote)가 있고 감정 방향이 좋음(옛 기록은 기존 규칙 그대로). 막힌 점만 적은 두 칸 기록은 성취형이 아니다.
+	 */
+	static boolean isAchievement(String content, String improvement, String legacyNote, String feelingDirection) {
 		if ("HARD".equals(feelingDirection)) {
 			return false;
 		}
-		boolean hasDifficulty = difficulty != null && !difficulty.isBlank();
-		if (hasDifficulty && "GOOD".equals(feelingDirection)) {
+		if (improvement != null && !improvement.isBlank()) {
+			return true;
+		}
+		boolean hasLegacyNote = legacyNote != null && !legacyNote.isBlank();
+		if (hasLegacyNote && "GOOD".equals(feelingDirection)) {
 			return true;
 		}
 		return content != null && OVERCOME_PHRASES.stream().anyMatch(content::contains);
@@ -716,8 +734,7 @@ public class RecordAnalysisService {
 		if (record == null) {
 			return null;
 		}
-		String source = (record.content() == null ? "" : record.content()) + " "
-				+ (record.difficulty() == null ? "" : record.difficulty());
+		String source = (record.content() == null ? "" : record.content()) + " " + record.allNotesText();
 		for (String stem : UNGROUNDED_STEMS) {
 			if (value.contains(stem) && !source.contains(stem)) {
 				return stem;
@@ -812,9 +829,7 @@ public class RecordAnalysisService {
 		if (record == null || record.achievement()) {
 			return false;
 		}
-		boolean heavy = (record.difficulty() != null && !record.difficulty().isBlank())
-				|| "HARD".equals(record.feelingDirection());
-		return !heavy && WARM_STRONG.stream().anyMatch(support::contains);
+		return !isHeavy(record) && WARM_STRONG.stream().anyMatch(support::contains);
 	}
 
 	private String dropField(Long recordId, String field, String reason, JsonNode node, int length, String correction) {
@@ -947,7 +962,7 @@ public class RecordAnalysisService {
 		if (record == null) {
 			return null;
 		}
-		String source = nullSafe(record.content()) + " " + nullSafe(record.difficulty()) + " "
+		String source = nullSafe(record.content()) + " " + record.allNotesText() + " "
 				+ (hobby == null ? "" : nullSafe(hobby.name()) + " " + nullSafe(hobby.goal()));
 		// "적어도"는 "적어 보기"가 아니라 정도 표현이다.
 		String target = text.replace("적어도", "");
@@ -965,7 +980,25 @@ public class RecordAnalysisService {
 
 	private static boolean isLowCondition(AnalysisRecordInput record) {
 		return "HARD".equals(record.feelingDirection())
-				|| LOW_CONDITION_WORDS.stream().anyMatch(nullSafe(record.difficulty())::contains);
+				|| LOW_CONDITION_WORDS.stream().anyMatch(record.hardText()::contains);
+	}
+
+	/**
+	 * "무거운" 기록: 감정 방향이 힘듦이거나 어려움이 적혀 있다. 옛 한 칸 메모는 있기만 하면 무겁게 보고(기존 규칙),
+	 * 두 칸 기록은 막힌 점이 피곤·졸림·바쁨 같은 컨디션일 때만 무겁게 본다(막힌 점만 있고 감정이 좋으면 평범한 기록).
+	 */
+	private static boolean isHeavy(AnalysisRecordInput record) {
+		if ("HARD".equals(record.feelingDirection())) {
+			return true;
+		}
+		if (record.note() != null && !record.note().isBlank()) {
+			return true;
+		}
+		return LOW_CONDITION_WORDS.stream().anyMatch(nullSafe(record.difficulty())::contains);
+	}
+
+	private static String blankToNull(String value) {
+		return value == null || value.isBlank() ? null : value.trim();
 	}
 
 	private static String nullSafe(String value) {
@@ -1002,9 +1035,11 @@ public class RecordAnalysisService {
 	private String corpusOf(Hobby hobby, ActivityRecord record, List<ActivityRecord> history) {
 		StringBuilder corpus = new StringBuilder();
 		corpus.append(hobby.getName()).append(' ').append(nullToEmpty(hobby.getGoal())).append(' ')
-				.append(record.getContent()).append(' ').append(nullToEmpty(record.getDifficulty()));
+				.append(record.getContent()).append(' ').append(nullToEmpty(record.getDifficulty())).append(' ')
+				.append(nullToEmpty(record.getImprovement()));
 		for (ActivityRecord item : history) {
-			corpus.append(' ').append(item.getContent()).append(' ').append(nullToEmpty(item.getDifficulty()));
+			corpus.append(' ').append(item.getContent()).append(' ').append(nullToEmpty(item.getDifficulty())).append(' ')
+					.append(nullToEmpty(item.getImprovement()));
 		}
 		return corpus.toString();
 	}
