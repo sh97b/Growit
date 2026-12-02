@@ -82,96 +82,123 @@ export function RecordDetailView({ recordId, variant = 'page', onDeleted, onOpen
   // 웹 상세(2열)에서는 태그를 왼쪽 열로 옮기고 오른쪽 AI 열에서는 뺀다. 이어서 볼 기록은 접어 둔다.
   const sideAnalysis = <AnalysisSection record={record} aiEnabled={aiEnabled} hideTags collapseRelated />
 
-  const main = (
-    <>
-      {panel ? null : (
-        <nav className="t-sub text-ink-2">
-          <Link to="/records" className="text-ink-2 no-underline">
-            지난 기록
-          </Link>{' '}
-          › {formatMonthDay(record.recordDate)} 기록
-        </nav>
-      )}
+  // 본문(메타·내용·감정·막힌 점·수정/삭제). tags는 태그 영역을 어디에 둘지(2열이면 이 안, 아니면 AI 정리 안) 정한다.
+  const body = (tags: React.ReactNode) => (
+    <div className="flex flex-col gap-3">
+      <span className="t-sub font-medium text-ink-2">
+        {formatMonthDay(record.recordDate)} · {hobbyName}
+        {record.minutes != null ? ` · ${record.minutes}분` : ''}
+      </span>
+      <p className="font-serif t-section leading-[1.7] whitespace-pre-wrap">{record.content}</p>
 
+      {feelingLabel ? (
+        <div className="flex flex-wrap gap-2">
+          <Tag variant="feel">{feelingLabel}</Tag>
+        </div>
+      ) : null}
+
+      {record.difficulty ? <p className="t-sub leading-[1.6] text-ink-2">막힌 점이나 나아진 점 · {record.difficulty}</p> : null}
+
+      {tags}
+
+      <div className="flex gap-2 pt-1">
+        <Button type="button" variant="secondary" size="sm" onClick={() => navigate(`/records/${record.id}/edit`)}>
+          <PencilIcon width={16} height={16} />
+          수정
+        </Button>
+        <Button type="button" variant="secondary" size="sm" onClick={() => setConfirmingDelete(true)}>
+          <TrashIcon width={16} height={16} />
+          삭제
+        </Button>
+      </div>
+    </div>
+  )
+
+  const deleteConfirm = confirmingDelete ? (
+    <Note variant="sand">
       <div className="flex flex-col gap-3">
-        <span className="t-sub font-medium text-ink-2">
-          {formatMonthDay(record.recordDate)} · {hobbyName}
-          {record.minutes != null ? ` · ${record.minutes}분` : ''}
-        </span>
-        <p className="font-serif t-section leading-[1.7] whitespace-pre-wrap">{record.content}</p>
-
-        {feelingLabel ? (
-          <div className="flex flex-wrap gap-2">
-            <Tag variant="feel">{feelingLabel}</Tag>
-          </div>
-        ) : null}
-
-        {record.difficulty ? <p className="t-sub leading-[1.6] text-ink-2">막힌 점이나 나아진 점 · {record.difficulty}</p> : null}
-
-        {panel ? null : (
-          <div className="hidden lg:block">
-            <RecordTagsSection record={record} />
-          </div>
-        )}
-
-        <div className="flex gap-2 pt-1">
-          <Button type="button" variant="secondary" size="sm" onClick={() => navigate(`/records/${record.id}/edit`)}>
-            <PencilIcon width={16} height={16} />
-            수정
+        <p>이 기록을 지울까요? 지우면 되돌릴 수 없어요.</p>
+        <div className="flex gap-2">
+          <Button type="button" variant="secondary" size="sm" onClick={() => setConfirmingDelete(false)}>
+            취소
           </Button>
-          <Button type="button" variant="secondary" size="sm" onClick={() => setConfirmingDelete(true)}>
-            <TrashIcon width={16} height={16} />
-            삭제
+          <Button type="button" size="sm" disabled={deleteRecord.isPending} onClick={handleDelete}>
+            삭제하기
           </Button>
         </div>
       </div>
+    </Note>
+  ) : null
 
-      {confirmingDelete ? (
-        <Note variant="sand">
-          <div className="flex flex-col gap-3">
-            <p>이 기록을 지울까요? 지우면 되돌릴 수 없어요.</p>
-            <div className="flex gap-2">
-              <Button type="button" variant="secondary" size="sm" onClick={() => setConfirmingDelete(false)}>
-                취소
-              </Button>
-              <Button type="button" size="sm" disabled={deleteRecord.isPending} onClick={handleDelete}>
-                삭제하기
-              </Button>
-            </div>
-          </div>
-        </Note>
-      ) : null}
+  const neighbors =
+    record.previousRecord || record.nextRecord ? (
+      <div className="flex items-center justify-between border-t border-line pt-3 t-sub font-medium">
+        {record.previousRecord ? (
+          <NeighborLink id={record.previousRecord.id} onOpenRecord={onOpenRecord}>
+            <ChevronLeftIcon width={16} height={16} />
+            이전 기록 · {formatMonthDay(record.previousRecord.recordDate)}
+          </NeighborLink>
+        ) : (
+          <span />
+        )}
+        {record.nextRecord ? (
+          <NeighborLink id={record.nextRecord.id} onOpenRecord={onOpenRecord}>
+            다음 기록 · {formatMonthDay(record.nextRecord.recordDate)}
+            <ChevronRightIcon width={16} height={16} />
+          </NeighborLink>
+        ) : (
+          <span />
+        )}
+      </div>
+    ) : null
 
-      <hr className={panel ? 'border-line' : 'border-line lg:hidden'} />
-
-      <div className={panel ? '' : 'lg:hidden'}>{analysisSection}</div>
-
-      {record.previousRecord || record.nextRecord ? (
-        <div className="flex items-center justify-between border-t border-line pt-4 t-sub font-medium">
-          {record.previousRecord ? (
-            <NeighborLink id={record.previousRecord.id} onOpenRecord={onOpenRecord}>
-              <ChevronLeftIcon width={16} height={16} />
-              이전 기록 · {formatMonthDay(record.previousRecord.recordDate)}
-            </NeighborLink>
-          ) : (
-            <span />
-          )}
-          {record.nextRecord ? (
-            <NeighborLink id={record.nextRecord.id} onOpenRecord={onOpenRecord}>
-              다음 기록 · {formatMonthDay(record.nextRecord.recordDate)}
-              <ChevronRightIcon width={16} height={16} />
-            </NeighborLink>
-          ) : (
-            <span />
-          )}
-        </div>
-      ) : null}
+  const main = (
+    <>
+      <nav className="t-sub text-ink-2">
+        <Link to="/records" className="text-ink-2 no-underline">
+          지난 기록
+        </Link>{' '}
+        › {formatMonthDay(record.recordDate)} 기록
+      </nav>
+      {body(
+        <div className="hidden lg:block">
+          <RecordTagsSection record={record} />
+        </div>,
+      )}
+      {deleteConfirm}
+      <hr className="border-line lg:hidden" />
+      <div className="lg:hidden">{analysisSection}</div>
+      {neighbors}
     </>
   )
 
   const side = <div className="hidden lg:flex lg:flex-col lg:gap-4">{sideAnalysis}</div>
 
-  if (panel) return <div className="flex flex-col gap-4">{main}</div>
+  if (panel) {
+    // 패널 컨테이너 폭이 640px 이상이면 2열(왼쪽: 본문·태그·수정/삭제, 오른쪽: AI 정리 — 비교 기록은 맨 아래 접힘), 미만이면 한 열.
+    return (
+      <div className="@container">
+        <div className="flex flex-col gap-4 @min-[640px]:grid @min-[640px]:grid-cols-2 @min-[640px]:gap-x-5 @min-[640px]:gap-y-3">
+          <div className="flex min-w-0 flex-col gap-3">
+            {body(
+              <div className="hidden @min-[640px]:block">
+                <RecordTagsSection record={record} />
+              </div>,
+            )}
+            {deleteConfirm}
+          </div>
+          <div className="min-w-0">
+            <div className="flex flex-col gap-3 @min-[640px]:hidden">
+              <hr className="border-line" />
+              {analysisSection}
+            </div>
+            <div className="hidden flex-col gap-3 @min-[640px]:flex">{sideAnalysis}</div>
+          </div>
+          <div className="@min-[640px]:col-span-2">{neighbors}</div>
+        </div>
+      </div>
+    )
+  }
 
   return (
     <div className="flex flex-col gap-4 lg:min-h-0 lg:flex-1">
@@ -201,12 +228,12 @@ function NeighborLink({ id, onOpenRecord, children }: { id: number; onOpenRecord
  * "아쉬워요" 안내 링크를 따로 두지 않는다. 같은 페이지 아래에 태그 맞아요/달라요·태그 고치기
  * 영역이 이미 보이므로, 저장 직후 화면과 달리 여기서 또 안내 링크를 만들면 중복이 된다.
  */
-function ChangeBlock({ record, analysis }: { record: RecordDetail; analysis: RecordAnalysis }) {
+function ChangeBlock({ record, analysis, compact }: { record: RecordDetail; analysis: RecordAnalysis; compact: boolean }) {
   const change = analysis.change
   if (!change) return null
 
   return (
-    <div className="flex flex-col gap-3.5 rounded-2xl border border-[color-mix(in_srgb,var(--color-base)_28%,white)] bg-[color-mix(in_srgb,var(--color-base)_9%,white)] p-6">
+    <div className={['flex flex-col rounded-2xl border border-[color-mix(in_srgb,var(--color-base)_28%,white)] bg-[color-mix(in_srgb,var(--color-base)_9%,white)]', compact ? 'gap-2 p-4' : 'gap-3.5 p-6'].join(' ')}>
       <ChangeLabel change={change} />
       <ChangeTexts change={change} />
       <div>
@@ -312,12 +339,12 @@ function AnalysisBody({ record, aiEnabled, hideTags, collapseRelated }: { record
 
   return (
     <div className="flex flex-col gap-3">
-      {analysis.title ? <h2 className="text-card-title">{analysis.title}</h2> : null}
-      <ChangeBlock record={record} analysis={analysis} />
+      {analysis.title && !collapseRelated ? <h2 className="text-card-title">{analysis.title}</h2> : null}
+      <ChangeBlock record={record} analysis={analysis} compact={collapseRelated} />
       <RoadmapSuggestionCard record={record} />
-      {analysis.nextAction ? <NextActionStatus record={record} action={analysis.nextAction} /> : null}
+      {analysis.nextAction ? <NextActionStatus record={record} action={analysis.nextAction} compact={collapseRelated} /> : null}
 
-      <AiLabel>AI 정리</AiLabel>
+      {collapseRelated ? null : <AiLabel>AI 정리</AiLabel>}
 
       {hideTags ? null : <RecordTagsSection record={record} />}
 

@@ -335,10 +335,10 @@ export function RecordsPage() {
       <div className="flex flex-col gap-5 lg:min-h-0 lg:flex-1 lg:flex-row lg:items-stretch lg:gap-0">
         <div className="flex min-w-0 flex-col gap-5 lg:h-full lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:overflow-x-hidden lg:overscroll-contain scrollbar-thin-fade">{main}</div>
         {isDesktop ? (
-          // 오른쪽 열: 닫혀 있으면 폭 0(목록이 본문 전체를 쓴다), 기록을 누르면 상세 패널(약 42%, 최소 420px)이 밀려 나온다.
+          // 오른쪽 열: 닫혀 있으면 폭 0(목록이 본문 전체를 쓴다), 기록을 누르면 상세 패널(목록 38% : 패널 62%, 패널 최소 640px)이 밀려 나온다.
           <div
             className="relative min-w-0 flex-none overflow-hidden transition-[width,margin] duration-[220ms] ease-out motion-reduce:transition-none"
-            style={{ width: panelOpen ? 'max(42%, 26.25rem)' : 0, marginLeft: panelOpen ? '1.5rem' : 0 }}
+            style={{ width: panelOpen ? 'max(62%, 640px)' : 0, marginLeft: panelOpen ? '1.5rem' : 0 }}
           >
             <section
               inert={!panelOpen}

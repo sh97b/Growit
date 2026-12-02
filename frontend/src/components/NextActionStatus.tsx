@@ -10,7 +10,7 @@ const OPTIONS: { value: NextActionState; label: string }[] = [
 ]
 
 /** 기록 상세의 "다음에 해 볼 일" 카드와 상태 선택(고르는 즉시 저장하고, 현재 선택을 표시한다). */
-export function NextActionStatus({ record, action }: { record: RecordDetail; action: NextAction }) {
+export function NextActionStatus({ record, action, compact = false }: { record: RecordDetail; action: NextAction; compact?: boolean }) {
   const queryClient = useQueryClient()
   const mutation = useMutation({
     mutationFn: (value: NextActionState) => setNextActionState(record.id, value),
@@ -48,7 +48,8 @@ export function NextActionStatus({ record, action }: { record: RecordDetail; act
               aria-checked={selected}
               onClick={() => (selected ? undefined : mutation.mutate(option.value))}
               className={[
-                'inline-flex min-h-11 flex-1 basis-[7rem] items-center justify-center rounded-lg border px-3 t-sub font-medium whitespace-nowrap lg:flex-none lg:basis-auto lg:px-4',
+                'inline-flex min-h-11 flex-1 basis-[7rem] items-center justify-center rounded-lg border px-3 t-sub font-medium whitespace-nowrap lg:flex-none lg:basis-auto',
+                compact ? 'lg:px-2.5' : 'lg:px-4',
                 selected
                   ? 'border-base bg-[color-mix(in_srgb,var(--color-base)_14%,white)] font-semibold text-ink'
                   : 'border-line-2 bg-white text-ink',
@@ -67,5 +68,5 @@ export function NextActionStatus({ record, action }: { record: RecordDetail; act
     </div>
   )
 
-  return <NextActionCard action={action} footer={buttons} />
+  return <NextActionCard action={action} footer={buttons} compact={compact} />
 }
