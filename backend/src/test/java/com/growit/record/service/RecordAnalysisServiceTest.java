@@ -247,7 +247,7 @@ class RecordAnalysisServiceTest {
 		service(enabledProperties()).analyze(current.getId(), 1L);
 
 		ActivityRecord result = activityRecordRepository.findById(current.getId()).orElseThrow();
-		assertThat(result.getAiAnalysis()).contains("\"promptVersion\":17").contains("\"model\":\"model\"");
+		assertThat(result.getAiAnalysis()).contains("\"promptVersion\":18").contains("\"model\":\"model\"");
 	}
 
 	@Test
@@ -919,9 +919,9 @@ class RecordAnalysisServiceTest {
 	}
 
 	@Test
-	void change_promptVersionIsSeventeenAndOldSingleSentenceResultsStillRead() {
+	void change_promptVersionIsEighteenAndOldSingleSentenceResultsStillRead() {
 		ActivityRecord result = analyzeWithChange("전환을 이어 쳤어요.", "이어 간 게 멋져요.", true);
-		assertThat(result.getAiAnalysis()).contains("\"promptVersion\":17");
+		assertThat(result.getAiAnalysis()).contains("\"promptVersion\":18");
 
 		StoredAnalysis old = service(enabledProperties()).readJson("{\"title\":\"예전\",\"tags\":[],"
 				+ "\"relatedRecordIds\":[],\"change\":{\"text\":\"지난번엔 끊겼는데 오늘은 이어 쳤어요\",\"evidenceRecordId\":1},"
@@ -1883,5 +1883,76 @@ org.mockito.Mockito.clearInvocations(aiChatClient);
 		assertThat(RecordAnalysisService.isComfort(hard)).isTrue();
 		assertThat(RecordAnalysisService.isComfort(withImprovement)).isFalse();
 		assertThat(RecordAnalysisService.isComfort(legacyTired)).isTrue();
+	}
+
+	private static final String SWITCH_TEXT = "C→Am 전환에서 Dm→G7로 대상이 바뀌었군요.";
+	private static final String SWITCH_SUPPORT = "박자가 안 밀렸다는 게 대단해요.";
+	private static final String CRITERION_TEXT = "지난번엔 15번 중 12번 깨끗하게 쳤는데, 이번엔 20번을 박자 안 밀리게 이어 치셨군요.";
+
+	@Test
+	void t13_targetSwitchSentences_areDetected_criterionComparisonIsNot() {
+		assertThat(RecordAnalysisService.TARGET_SWITCH.matcher(SWITCH_TEXT).find()).isTrue();
+		assertThat(RecordAnalysisService.TARGET_SWITCH.matcher("C→Am 전환에서 Dm→G7로 대상이 바뀌었군요. 박자가 안 밀렸다니 20번을 이어 가셨다니 대단해요.").find()).isTrue();
+		assertThat(RecordAnalysisService.TARGET_SWITCH.matcher("이번에는 Dm→G7을 하셨군요.").find()).isTrue();
+		assertThat(RecordAnalysisService.TARGET_SWITCH.matcher("곡이 바뀌었어요.").find()).isTrue();
+		assertThat(RecordAnalysisService.TARGET_SWITCH.matcher("코드에서 곡으로 옮겨 갔어요.").find()).isTrue();
+		assertThat(RecordAnalysisService.TARGET_SWITCH.matcher(CRITERION_TEXT).find()).isFalse();
+		assertThat(RecordAnalysisService.TARGET_SWITCH.matcher("30분이던 달리기가 오늘은 40분까지 이어졌군요.").find()).isFalse();
+	}
+
+	@Test
+	void t13_targetSwitch_retries_andUsesCorrectedChange() {
+		java.util.List<String> logs = captureLogs();
+
+		ActivityRecord result = analyzeAchievementSeq(cj(SWITCH_TEXT, SWITCH_SUPPORT), cj(CRITERION_TEXT, SWITCH_SUPPORT));
+
+		assertThat(storedChangeOf(result).text()).isEqualTo(CRITERION_TEXT);
+		assertThat(storedChangeOf(result).support()).isEqualTo(SWITCH_SUPPORT);
+		assertThat(logs).anyMatch(l -> l.contains("SUPPORT_RETRY") && l.contains("대상이 바뀐 것은 변화가 아니다"));
+		org.mockito.Mockito.verify(aiChatClient, org.mockito.Mockito.times(2)).complete(anyString(), anyString());
+	}
+
+	@Test
+	void t13_targetSwitch_stillViolatingAfterRetry_dropsOnlyChangeAndKeepsSupport() {
+		java.util.List<String> logs = captureLogs();
+
+		ActivityRecord result = analyzeAchievementSeq(cj(SWITCH_TEXT, SWITCH_SUPPORT),
+				cj("이번에는 Dm→G7을 하셨군요.", SWITCH_SUPPORT));
+
+		assertThat(storedChangeOf(result).text()).isNull();
+		assertThat(storedChangeOf(result).support()).isEqualTo(SWITCH_SUPPORT);
+		assertThat(logs).anyMatch(l -> l.startsWith("CHANGE_DROPPED recordId=") && l.contains("reason=TARGET_SWITCH"));
+		org.mockito.Mockito.verify(aiChatClient, org.mockito.Mockito.times(2)).complete(anyString(), anyString());
+	}
+
+	@Test
+	void t13_criterionComparison_passesWithoutRetry() {
+		ActivityRecord result = analyzeAchievementSeq(cj(CRITERION_TEXT, SWITCH_SUPPORT));
+
+		assertThat(storedChangeOf(result).text()).isEqualTo(CRITERION_TEXT);
+		org.mockito.Mockito.verify(aiChatClient, org.mockito.Mockito.times(1)).complete(anyString(), anyString());
+	}
+
+	@Test
+	void t13_changeNull_savesSupportOnly() {
+		ActivityRecord result = analyzeAchievementSeq(cj(null, SWITCH_SUPPORT));
+
+		assertThat(storedChangeOf(result).text()).isNull();
+		assertThat(storedChangeOf(result).support()).isEqualTo(SWITCH_SUPPORT);
+		org.mockito.Mockito.verify(aiChatClient, org.mockito.Mockito.times(1)).complete(anyString(), anyString());
+	}
+
+	@Test
+	void t13_daniTwiceInSupport_isViolation_retriedOnce_thenSavedWithLog() {
+		String twice = "박자가 안 밀렸다니 20번을 이어 가셨다니 대단해요.";
+		assertThat(RecordAnalysisService.styleViolation(null, twice)).isEqualTo("DANI");
+		assertThat(RecordAnalysisService.styleViolation(null, "박자가 안 밀렸다니 대단해요.")).isNull();
+		java.util.List<String> logs = captureLogs();
+
+		ActivityRecord result = analyzeAchievementSeq(cj(null, twice), cj(null, twice));
+
+		assertThat(storedChangeOf(result).support()).isEqualTo(twice);
+		assertThat(logs).anyMatch(l -> l.startsWith("STYLE_VIOLATION recordId=") && l.contains("rule=DANI"));
+		org.mockito.Mockito.verify(aiChatClient, org.mockito.Mockito.times(2)).complete(anyString(), anyString());
 	}
 }

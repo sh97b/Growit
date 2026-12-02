@@ -92,6 +92,11 @@ public class RecordAnalysisService {
 	static final String STYLE_NERYO = "NERYO";
 	static final String STYLE_COMMA = "COMMA";
 	static final String STYLE_REPEAT = "REPEAT";
+	static final String STYLE_DANI = "DANI";
+	/** change가 연습 대상이 바뀐 것을 변화처럼 말하는 전환 서술(T13). 대상이 매일 다른 것은 발전이 아니다. */
+	public static final java.util.regex.Pattern TARGET_SWITCH = java.util.regex.Pattern.compile(
+			"(대상|곡|코드|주제|종목|동작|구간)(이|가)? ?(바뀌|달라졌|옮겨|넘어갔)|바뀌었군요|에서 .{1,12}(으)?로 (바뀌|옮겨|넘어)|이번에는 .{1,15}(를|을) 하셨군요");
+	static final String TARGET_SWITCH_CORRECTION = "대상이 바뀐 것은 변화가 아니다. 같은 기준으로 비교되는 사실만 쓰고 없으면 change=null";
 	private static final java.util.regex.Pattern SMALL_NUMBER = java.util.regex.Pattern.compile(
 			"(?<!\\d)\\d{1,2}(?!\\d)|(?:두|세|다섯|여섯|일곱|여덟|아홉|열|스무|스물)(?=\\s?(?:번|개|쪽|분|곡|줄|세트|문장|바퀴|명|장|곳|가지))");
 	/** 본문에 이 표현이 있으면(감정이 힘듦이 아닐 때) 어려움을 넘긴 성취형 기록으로 본다. */
@@ -122,7 +127,7 @@ public class RecordAnalysisService {
 	static final String FALLBACK_SUPPORT_NORMAL = "오늘도 한 줄 남기셨네요. 이어 가는 것만으로 충분해요.";
 	private static final String PROMPT_RESOURCE_NAME = "record-analysis-system.txt";
 	/** prompts/record-analysis-system.txt의 내용을 바꿀 때마다 올린다. 저장된 결과가 어떤 지시문으로 만들어졌는지 추적하기 위해서다. */
-	static final int PROMPT_VERSION = 17;
+	static final int PROMPT_VERSION = 18;
 
 	private final ActivityRecordRepository activityRecordRepository;
 	private final HobbyRepository hobbyRepository;
@@ -273,7 +278,7 @@ public class RecordAnalysisService {
 			reasons.add(NEXT_ACTION_META_CORRECTION + "(부가 작업 낱말: " + first.nextActionMeta() + ")");
 		}
 		String reason = String.join("; ", reasons);
-		String target = contentIssue ? "support" : first.styleRule() != null ? "change·support" : "nextAction";
+		String target = first.supportIssue() == null && first.textIssue() != null ? "change" : contentIssue ? "support" : first.styleRule() != null ? "change·support" : "nextAction";
 		log.warn("SUPPORT_RETRY recordId={} achievement={} reason={}", input.recordId(),
 				input.payload().record().achievement(), reason);
 		String corrected = systemPrompt + "\n\n[교정 지시] 직전 응답의 " + target + "이 규칙을 어겼어요: " + reason
@@ -598,7 +603,8 @@ public class RecordAnalysisService {
 		if (text == null) {
 			lastChangeDrop.set(textDropCode != null ? "DROPPED_" + textDropCode : "AI_NULL");
 		}
-		String textIssue = text == null && textReason != null && textReason.startsWith(UNGROUNDED_PREFIX) ? textReason : null;
+		String textIssue = text == null && textReason != null
+				&& (textReason.startsWith(UNGROUNDED_PREFIX) || "TARGET_SWITCH".equals(textDropCode)) ? textReason : null;
 		JsonNode supportNode = changeNode.path("support");
 		String support = sanitizeChangeField(supportNode, "support", SUPPORT_TEXT_MAX, recordId, true, record);
 		String supportIssue = null;
@@ -659,6 +665,9 @@ public class RecordAnalysisService {
 		}
 		if (containsForbiddenWord(value)) {
 			return dropField(recordId, field, "FORBIDDEN", node, value.length(), "능력 단정·과장·점수화·단정적 예측 표현을 씀");
+		}
+		if ("change".equals(field) && TARGET_SWITCH.matcher(value).find()) {
+			return dropField(recordId, field, "TARGET_SWITCH", node, value.length(), TARGET_SWITCH_CORRECTION);
 		}
 		// "좋아 보여요"처럼 따뜻한 표현 안에 든 "보여요"는 관찰체로 보지 않는다.
 		String styleTarget = value;
@@ -784,6 +793,9 @@ public class RecordAnalysisService {
 		if (sentences.stream().filter(s -> s.endsWith("네요")).count() >= 2) {
 			return STYLE_NERYO;
 		}
+		if (support != null && countOf(support, "다니") >= 2) {
+			return STYLE_DANI;
+		}
 		for (String core : sentences) {
 			if (core.length() <= 7 && WARM_STRONG.stream().anyMatch(core::contains)) {
 				return STYLE_COMMA;
@@ -807,6 +819,14 @@ public class RecordAnalysisService {
 		return null;
 	}
 
+	private static int countOf(String value, String part) {
+		int count = 0;
+		for (int i = value.indexOf(part); i >= 0; i = value.indexOf(part, i + part.length())) {
+			count++;
+		}
+		return count;
+	}
+
 	private static java.util.Set<String> numbersOf(String value) {
 		java.util.Set<String> numbers = new java.util.LinkedHashSet<>();
 		java.util.regex.Matcher m = SMALL_NUMBER.matcher(value);
@@ -819,6 +839,7 @@ public class RecordAnalysisService {
 	static String styleCorrection(String rule) {
 		return switch (rule) {
 			case STYLE_NERYO -> "'~네요'로 끝나는 문장이 카드 전체에 2개 이상이에요. ~셨군요·~이에요·~해요·~겠어요·~죠처럼 어미를 섞고 ~네요는 1번만 써요";
+			case STYLE_DANI -> "support에 '~다니'가 2번 이상이에요. '~다니'는 한 번만 쓰고 사실은 한 문장에 하나만 써요";
 			case STYLE_COMMA -> "칭찬 단어를 쉼표로 잇거나 단독 문장으로 쓰지 말고 구체적 사실을 짚은 같은 문장 안에서 풀어 써요";
 			default -> "change와 support에 같은 숫자를 쓰지 말고 한쪽은 의미를 바꿔 말해요";
 		};

@@ -61,7 +61,7 @@ public class CompareService {
 	private static final int EVIDENCE_SNIPPET_MAX = 40;
 	private static final Pattern NUMBER_PATTERN = Pattern.compile("\\d+");
 	/** prompts/ai-compare-system.txt를 바꿀 때마다, 또는 기준일 규칙처럼 저장된 결과의 모양이 바뀌면 올린다. */
-	static final int PROMPT_VERSION = 7;
+	static final int PROMPT_VERSION = 8;
 	private static final Set<String> VALID_COMPARE_TO = Set.of("1W", "2W", "1M", "3M");
 	/**
 	 * 금지어 A(능력·점수 단정, 평가 칭찬, 재촉·연속 압박): headline·good·gap·next 모두에 적용한다.
@@ -482,6 +482,11 @@ public class CompareService {
 				drop(field, index, point, recordIds, rawJson, drops);
 				continue;
 			}
+			if (com.growit.record.service.RecordAnalysisService.TARGET_SWITCH.matcher(point.value()).find()) {
+				// 연습 대상이 달라진 것은 변화가 아니다(T13). 그 항목만 버린다.
+				drop(field, index, Text.rejected("TARGET_SWITCH", point.value().length(), null, point.value()), recordIds, rawJson, drops);
+				continue;
+			}
 			// 설명 끝에 평가 한 마디("좋아요" 등)만 덧붙은 경우는 검사 전에 그 마디만 잘라낸다.
 			JsonNode becauseNode = item.path("because");
 			if (becauseNode.isTextual()) {
@@ -490,6 +495,10 @@ public class CompareService {
 			Text because = cleanText(becauseNode, ITEM_HARD_MAX, allowedNumbers, applyB, numberMode, field + "." + index);
 			if (because.value() == null) {
 				drop(field, index, because, recordIds, rawJson, drops);
+				continue;
+			}
+			if (com.growit.record.service.RecordAnalysisService.TARGET_SWITCH.matcher(because.value()).find()) {
+				drop(field, index, Text.rejected("TARGET_SWITCH", because.value().length(), null, because.value()), recordIds, rawJson, drops);
 				continue;
 			}
 			kept.add(new StoredCompareInsight(point.value(), because.value(),
@@ -723,6 +732,7 @@ public class CompareService {
 			case "FORBIDDEN" -> "쓰면 안 되는 표현이 있었기";
 			case "NUMBER" -> "기록에 없는 숫자가 있었기";
 			case "EVIDENCE" -> "근거 기록이 올바르지 않았기";
+			case "TARGET_SWITCH" -> "연습 대상이 바뀐 것을 변화로 말했기(대상이 바뀐 것은 변화가 아니에요. 같은 기준으로 비교되는 사실만 쓰세요)";
 			default -> "비어 있거나 형식이 맞지 않았기";
 		};
 	}

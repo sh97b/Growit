@@ -894,4 +894,25 @@ class CompareServiceTest {
 
 		assertThat(response.good()).extracting("because").containsExactly("이번엔 이어서 쳤어요.");
 	}
+
+	@Test
+	void t13_targetSwitchItems_areDropped_criterionItemsKept() {
+		Long hobbyId = createHobby(1L);
+		ActivityRecord[] r = threeRecords(hobbyId, "예전 연습", "최신 연습");
+		Long cur = r[1].getId();
+		java.util.List<String> logs = captureCompareLogs();
+
+		stubAiResponse(structuredJson("달라졌어요",
+				insight("대상이 바뀌었어요", "C→Am 전환에서 Dm→G7로 바뀌었군요", cur) + ","
+						+ insight("이어 쳤어요", "지난번엔 끊겼는데 이번엔 이어서 쳤어요", cur),
+				insight("아직 한 속도만 확인했어요", "이번에는 곡이 바뀌었어요", cur) + ","
+						+ insight("속도는 아직 남았어요", "천천히 칠 때만 확인했어요", cur),
+				idea("속도를 한 단계 올려 보세요", cur)));
+		AiCompareResponse response = service(enabledProperties()).compare(1L, new CompareRequest(hobbyId, "2W"));
+
+		assertThat(response.good()).extracting("point").containsExactly("이어 쳤어요");
+		assertThat(response.gap()).extracting("point").containsExactly("속도는 아직 남았어요");
+		assertThat(logs).anyMatch(m -> m.startsWith("COMPARE_STRUCT_DROPPED") && m.contains("field=good reason=TARGET_SWITCH"));
+		assertThat(logs).anyMatch(m -> m.contains("field=gap reason=TARGET_SWITCH"));
+	}
 }
