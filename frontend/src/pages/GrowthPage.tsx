@@ -1,8 +1,7 @@
 import { useMemo, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { Link } from 'react-router-dom'
 import { ChangeSignals } from '../components/ChangeSignals'
 import { FeelingAreaChart } from '../components/FeelingAreaChart'
-import { BarChart, ChartCard, DataTable, HBarChart, Legend, Swatch, type BarItem } from '../components/GrowthCharts'
+import { ChartCard, DataTable, Legend, Swatch } from '../components/GrowthCharts'
 import { MarkerLegend, TrendLineChart } from '../components/TrendLineChart'
 import { Dropdown } from '../components/Dropdown'
 import { Loading } from '../components/Loading'
@@ -11,11 +10,10 @@ import { useGrowth } from '../hooks/useGrowth'
 import { useGrowthTrend } from '../hooks/useGrowthTrend'
 import { useHobbies } from '../hooks/useHobbies'
 import { CHART_COLORS } from '../lib/chartColors'
-import { countAxis, currentWeekStart } from '../lib/chartAxis'
+import { currentWeekStart } from '../lib/chartAxis'
 import { formatDurationMinutes, formatMonthDay, formatYearMonthDay } from '../lib/date'
 import {
   PERIOD_OPTIONS,
-  filterTopics,
   readGrowthFilter,
   writeGrowthFilter,
   type Growth,
@@ -36,18 +34,15 @@ import {
   type TrendMarkerType,
 } from '../lib/growthTrend'
 
-type TabKey = 'flow' | 'hobby' | 'feeling' | 'rhythm'
+type TabKey = 'flow' | 'hobby' | 'feeling'
 
 const TABS: { key: TabKey; label: string }[] = [
   { key: 'flow', label: '성장 흐름' },
   { key: 'hobby', label: '분야별' },
   { key: 'feeling', label: '감정' },
-  { key: 'rhythm', label: '요일·주제' },
 ]
 
 const METRICS: TrendMetric[] = ['days', 'minutes', 'goodRatio']
-
-const WEEKDAY_LABELS = ['월', '화', '수', '목', '금', '토', '일']
 
 /** 차트가 의미 있으려면 기록이 어느 정도는 있어야 한다. */
 const MIN_RECORDS_FOR_CHARTS = 3
@@ -59,8 +54,6 @@ const HARD_LABEL = '힘들어요'
 const DIRECTION_LABEL = { GOOD: GOOD_LABEL, NEUTRAL: NEUTRAL_LABEL, HARD: HARD_LABEL } as const
 const DIRECTION_COLOR = { GOOD: CHART_COLORS.good, NEUTRAL: CHART_COLORS.neutral, HARD: CHART_COLORS.hard } as const
 
-const MAX_TOPICS = 6
-const MIN_TOPICS = 3
 const SPARK_WEEKS = 12
 
 function weekLabel(isoDate: string): string {
@@ -69,11 +62,6 @@ function weekLabel(isoDate: string): string {
 
 function TooFew() {
   return <p className="py-6 t-body text-ink-2">기록이 조금 더 쌓이면 보여 드릴게요</p>
-}
-
-/** 웹: 한 화면(페이지 스크롤 없음)에 카드들을 나란히 두고, 카드 높이는 남는 공간으로 정한다. */
-function Panel({ children }: { children: ReactNode }) {
-  return <div className="grid gap-4 lg:min-h-0 lg:flex-1 lg:grid-cols-2 lg:grid-rows-[minmax(0,1fr)]">{children}</div>
 }
 
 function FlowTab({ trend, growth }: { trend: GrowthTrend; growth: Growth | undefined }) {
@@ -312,104 +300,6 @@ function FeelingTab({ growth, trend }: { growth: Growth; trend: GrowthTrend }) {
   )
 }
 
-function RhythmTab({ growth }: { growth: Growth }) {
-  const enough = growth.summary.records >= MIN_RECORDS_FOR_CHARTS
-  const { data: allHobbies } = useHobbies(true)
-  const axis = countAxis(Math.max(0, ...growth.weekday))
-  const items: BarItem[] = WEEKDAY_LABELS.map((label, index) => ({
-    id: label,
-    tick: label,
-    parts: [{ value: growth.weekday[index] ?? 0, color: CHART_COLORS.base }],
-    valueText: String(growth.weekday[index] ?? 0),
-    tooltip: `${label}요일 · ${growth.weekday[index] ?? 0}개`,
-  }))
-  const topics = useMemo(
-    () => filterTopics(growth.topics, (allHobbies ?? []).map((hobby) => hobby.name), MAX_TOPICS),
-    [growth.topics, allHobbies],
-  )
-  const enoughTopics = topics.length >= MIN_TOPICS
-  const recentMilestones = growth.milestones.slice(0, 3)
-
-  return (
-    <div className="flex flex-col gap-4 lg:min-h-0 lg:flex-1">
-      <Panel>
-        <ChartCard
-          title="요일별 기록"
-          table={
-            enough
-              ? {
-                  headers: ['요일', '기록'],
-                  numeric: [1],
-                  rows: WEEKDAY_LABELS.map((label, index) => [`${label}요일`, `${growth.weekday[index] ?? 0}개`]),
-                }
-              : undefined
-          }
-          chart={
-            enough ? (
-              <BarChart
-                items={items}
-                yMax={axis.yMax}
-                yTicks={axis.ticks}
-                formatTick={String}
-                minSlot={28}
-                ariaLabel="요일별 기록 수 막대 그래프"
-              />
-            ) : (
-              <TooFew />
-            )
-          }
-        />
-        <ChartCard
-          title="자주 하는 주제"
-          scrollBody
-          table={
-            enoughTopics
-              ? {
-                  headers: ['주제', '횟수'],
-                  numeric: [1],
-                  rows: topics.map((topic) => [topic.tag, `${topic.count}번`]),
-                }
-              : undefined
-          }
-          chart={
-            enoughTopics ? (
-              <HBarChart
-                ariaLabel="자주 하는 주제 가로 막대 그래프"
-                items={topics.map((topic) => ({
-                  label: topic.tag,
-                  value: topic.count,
-                  valueText: `${topic.count}번`,
-                }))}
-              />
-            ) : (
-              <p className="py-6 t-body text-ink-2">기록이 쌓이면 자주 하는 주제를 보여 드릴게요</p>
-            )
-          }
-        />
-      </Panel>
-      {recentMilestones.length > 0 ? (
-        <section aria-label="의미 있는 날" className="flex-none">
-          <ol className="grid gap-2 lg:grid-cols-3 lg:gap-3">
-            {recentMilestones.map((milestone) => (
-              <li key={milestone.recordId} className="min-w-0">
-                <Link
-                  to={`/records/${milestone.recordId}`}
-                  className="ui-card flex min-h-11 flex-col justify-center !px-4 !py-2 text-ink no-underline"
-                >
-                  <span className="truncate t-cap text-ink-2">
-                    의미 있는 날 · {formatMonthDay(milestone.date)} · {milestone.hobbyName}
-                  </span>
-                  <span className="truncate font-serif t-sub">{milestone.preview}</span>
-                </Link>
-              </li>
-            ))}
-          </ol>
-        </section>
-      ) : null}
-    </div>
-  )
-}
-
 export function GrowthPage() {
   const { data: hobbies } = useHobbies(true)
   const [filter, setFilter] = useState<GrowthFilter>(readGrowthFilter)
@@ -422,7 +312,8 @@ export function GrowthPage() {
     hobbies && filter.hobbyId != null && !activeHobbies.some((hobby) => hobby.id === filter.hobbyId)
       ? null
       : filter.hobbyId
-  const { data: growth, isLoading, isError } = useGrowth(filter.period, hobbyId)
+  // 분야별 탭은 분야 선택과 무관하게 항상 모든 분야를 보여 준다(기간만 적용).
+  const { data: growth, isLoading, isError } = useGrowth(filter.period, tab === 'hobby' ? null : hobbyId)
   const trendQuery = useGrowthTrend(hobbyId, weeksForPeriod(filter.period), tab === 'flow' || tab === 'feeling')
 
   function update(next: GrowthFilter) {
@@ -459,10 +350,8 @@ export function GrowthPage() {
         }}
       />
     )
-  } else if (tab === 'feeling') {
-    body = <FeelingTab growth={growth} trend={trendQuery.data!} />
   } else {
-    body = <RhythmTab growth={growth} />
+    body = <FeelingTab growth={growth} trend={trendQuery.data!} />
   }
 
   return (
@@ -493,7 +382,8 @@ export function GrowthPage() {
           ))}
         </div>
         {/* 돌아보기와 같은 공용 Dropdown(커스텀 팝오버)을 그대로 쓴다. */}
-        <div className="grid grid-cols-2 gap-2 lg:flex lg:flex-none lg:items-center">
+        <div className={['grid gap-2 lg:flex lg:flex-none lg:items-center', tab === 'hobby' ? 'grid-cols-1' : 'grid-cols-2'].join(' ')}>
+          {tab === 'hobby' ? null : (
           <Dropdown
             aria-label="분야"
             value={hobbyId == null ? 'ALL' : String(hobbyId)}
@@ -503,6 +393,7 @@ export function GrowthPage() {
             ]}
             onChange={(value) => update({ ...filter, hobbyId: value === 'ALL' ? null : Number(value) })}
           />
+          )}
           <Dropdown
             aria-label="기간"
             value={filter.period}
