@@ -876,6 +876,9 @@ select:focus-visible {
   display: flex;
   flex: none;
   gap: var(--sp-2);
+  /* hover로 1px 올라가는 탭의 위쪽 그림자가 overflow 컨테이너에 잘리지 않도록 위아래 여백을 확보한다(바깥 간격은 그대로). */
+  padding-block: 4px;
+  margin-block: -4px;
 }
 .ui-tab {
   display: inline-flex;
@@ -1078,10 +1081,13 @@ button:focus-visible,
   font-weight: 500;
   text-decoration: none;
 }
+.hd-link {
+  text-shadow: none;
+  box-shadow: none;
+  transition: border-color var(--tr), color var(--tr);
+}
 .hd-link > span {
   padding: 6px 12px;
-  border-radius: var(--r-ctl);
-  transition: background-color var(--tr), color var(--tr);
 }
 .hd-link[aria-current='page'] {
   border-bottom-color: var(--color-ink);
@@ -1093,9 +1099,12 @@ button:focus-visible,
   transition: background-color var(--tr), box-shadow var(--tr), transform var(--tr);
 }
 @media (hover: hover) {
-  .hd-link:hover > span {
-    background: color-mix(in srgb, var(--color-ink) 7%, transparent);
+  /* 메뉴 hover: 배경·그림자 없이 글자 아래에 연한 초록 밑줄만 나타난다(현재 페이지의 진한 밑줄과 구분). */
+  .hd-link:not([aria-current='page']):hover {
+    border-bottom-color: color-mix(in srgb, var(--color-base) 35%, transparent);
     color: var(--color-ink);
+    transform: none;
+    box-shadow: none;
   }
   .hd-cta:hover {
     background: var(--color-base-ink);
@@ -1104,9 +1113,6 @@ button:focus-visible,
   .hd-profile:hover {
     background: color-mix(in srgb, var(--color-base) 20%, white);
   }
-}
-.hd-link:active > span {
-  background: color-mix(in srgb, var(--color-ink) 12%, transparent);
 }
 .hd-cta:active {
   background: color-mix(in srgb, var(--color-base-ink) 88%, black);
@@ -1124,7 +1130,7 @@ button:focus-visible,
   transform: scale(0.94);
 }
 @media (prefers-reduced-motion: reduce) {
-  .hd-link > span,
+  .hd-link,
   .hd-cta,
   .hd-profile,
   .tab-link > span:first-child {
