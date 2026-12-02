@@ -28,11 +28,11 @@ export function RecordRow({ recordId, to, headLabel, content, tags, nextAction, 
   return (
     <div
       className={[
-        'relative box-border flex h-[120px] flex-none flex-col gap-0.5 overflow-hidden rounded-xl border px-3.5 py-2 text-ink lg:h-[112px] lg:px-4 lg:py-1.5',
+        'relative box-border flex h-[120px] flex-none flex-col gap-[3px] overflow-hidden rounded-xl border px-3.5 py-4 text-ink lg:h-[112px] lg:gap-px lg:px-4 lg:py-[14px]',
         selected ? 'border-base bg-surface' : 'border-line bg-white',
       ].join(' ')}
     >
-      <div className="flex h-6 flex-none items-center justify-between gap-2">
+      <div className="flex h-[20px] flex-none items-center justify-between gap-2">
         <span className="min-w-0 truncate t-sub font-semibold text-ink-2">{headLabel}</span>
         {nextAction ? (
           <div className="relative z-10 flex-none">
@@ -40,16 +40,19 @@ export function RecordRow({ recordId, to, headLabel, content, tags, nextAction, 
           </div>
         ) : null}
       </div>
-      <Link
-        to={to}
-        aria-current={selected ? 'true' : undefined}
-        onClick={onLinkClick}
-        style={{ lineHeight: '26px', height: '52px' }}
-        className="line-clamp-2 flex-none overflow-hidden font-serif t-body-lg text-ink no-underline after:absolute after:inset-0 after:rounded-xl after:content-['']"
-      >
-        {content}
-      </Link>
-      <p style={{ lineHeight: '20px', height: '20px' }} className="flex-none truncate t-cap text-ink-3">
+      {/* 내용 블록은 2줄 높이(44px)로 고정하고, 1줄이면 그 안에서 세로 가운데에 둔다. */}
+      <div className="flex h-[44px] flex-none items-center">
+        <Link
+          to={to}
+          aria-current={selected ? 'true' : undefined}
+          onClick={onLinkClick}
+          style={{ lineHeight: '22px' }}
+          className="line-clamp-2 w-full overflow-hidden font-serif t-body-lg text-ink no-underline after:absolute after:inset-0 after:rounded-xl after:content-['']"
+        >
+          {content}
+        </Link>
+      </div>
+      <p style={{ lineHeight: '18px', height: '18px' }} className="flex-none truncate t-cap text-ink-3">
         {tags.slice(0, 3).map((tag) => `#${tag}`).join('  ')}
         {tags.length > 3 ? `  +${tags.length - 3}` : ''}
       </p>

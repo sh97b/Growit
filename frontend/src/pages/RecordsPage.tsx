@@ -76,6 +76,8 @@ export function RecordsPage() {
     itemHeightRem: RECORD_ROW_HEIGHT_WEB_PX / 16,
     itemHeightPx: RECORD_ROW_HEIGHT_WEB_PX,
     gapRem: CARD_GAP_REM,
+    // 마지막 줄 아래 여백 최소 12px(페이지 표시는 ListPane 푸터가 따로 차지한다).
+    reservePx: 12,
     columns: 1,
     min: 4,
     max: 12,

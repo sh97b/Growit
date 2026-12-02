@@ -21,6 +21,8 @@ type UseFitPageSizeOptions = {
    * 추정과 달라지면 마지막 행이 반만 보이는 문제가 생겨서(활동 분야 관리).
    */
   itemHeightPx?: number | null
+  /** 목록 높이에서 미리 빼 두는 아래 여백(px). 마지막 줄 아래에 이만큼은 비워 둔다. */
+  reservePx?: number
 }
 
 /**
@@ -45,6 +47,7 @@ export function useFitPageSize({
   debounceMs = 150,
   defaultSize,
   itemHeightPx: measuredItemHeightPx,
+  reservePx = 0,
 }: UseFitPageSizeOptions): { containerRef: React.RefObject<HTMLDivElement | null>; pageSize: number; ready: boolean } {
   const containerRef = useRef<HTMLDivElement | null>(null)
   const initialSize = Math.min(max, Math.max(min, defaultSize ?? 6))
@@ -71,7 +74,7 @@ export function useFitPageSize({
       const rootFontSizePx = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16
       const itemHeightPx = measuredItemHeightPx && measuredItemHeightPx > 0 ? measuredItemHeightPx : itemHeightRem * rootFontSizePx
       const gapPx = gapRem * rootFontSizePx
-      const height = el2.clientHeight
+      const height = el2.clientHeight - reservePx
       if (height <= 0 || itemHeightPx <= 0) {
         // 비정상 측정값: 기본값을 그대로 쓰고, "측정 시도는 끝났다"로 표시해 무한 대기를 막는다.
         setReady(true)
@@ -96,7 +99,7 @@ export function useFitPageSize({
       observer.disconnect()
       if (timeoutId) clearTimeout(timeoutId)
     }
-  }, [element, itemHeightRem, measuredItemHeightPx, columns, gapRem, min, max, debounceMs])
+  }, [element, itemHeightRem, measuredItemHeightPx, columns, gapRem, min, max, debounceMs, reservePx])
 
   return { containerRef, pageSize, ready }
 }
