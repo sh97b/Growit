@@ -103,19 +103,23 @@ export function RecordDetailView({ recordId, variant = 'page', onDeleted, onOpen
       </div>
       <p className="font-serif t-section leading-[1.7] whitespace-pre-wrap">{record.content}</p>
 
-      {feelingLabel ? (
-        <div className="flex flex-wrap gap-2">
-          <Tag variant="feel">{feelingLabel}</Tag>
+      {/* 감정(하나만 고른다)과 메모를 한 줄에 가로로 둔다. 감정이 없으면 메모가 왼쪽에서 시작하고, 좁으면 줄바꿈한다. */}
+      {feelingLabel || record.difficulty || (record.notesSplit && record.improvement) ? (
+        <div className="flex flex-wrap items-baseline gap-x-4 gap-y-2">
+          {feelingLabel ? (
+            <span className="flex-none">
+              <Tag variant="feel">{feelingLabel}</Tag>
+            </span>
+          ) : null}
+          {record.notesSplit ? (
+            <>
+              {record.difficulty ? <NoteLine label="막힌 점" variant="hard" text={record.difficulty} /> : null}
+              {record.improvement ? <NoteLine label="나아진 점" variant="topic" text={record.improvement} /> : null}
+            </>
+          ) : record.difficulty ? (
+            <NoteLine label="메모" variant="plain" text={record.difficulty} />
+          ) : null}
         </div>
-      ) : null}
-
-      {record.notesSplit ? (
-        <>
-          {record.difficulty ? <NoteLine label="막힌 점" variant="hard" text={record.difficulty} /> : null}
-          {record.improvement ? <NoteLine label="나아진 점" variant="topic" text={record.improvement} /> : null}
-        </>
-      ) : record.difficulty ? (
-        <NoteLine label="메모" variant="plain" text={record.difficulty} />
       ) : null}
 
       {tags}
@@ -209,7 +213,7 @@ export function RecordDetailView({ recordId, variant = 'page', onDeleted, onOpen
 /** 막힌 점·나아진 점·옛 메모 한 줄: 작은 색 라벨 + 내용. 라벨 색(호박·초록)만으로 구분하지 않고 글자도 함께 쓴다. */
 function NoteLine({ label, variant, text }: { label: string; variant: 'hard' | 'topic' | 'plain'; text: string }) {
   return (
-    <p className="flex items-baseline gap-2 t-sub leading-[1.6] text-ink-2">
+    <p className="flex min-w-[12rem] flex-1 items-baseline gap-2 t-sub leading-[1.6] text-ink-2">
       <span className="flex-none">
         <Tag variant={variant}>{label}</Tag>
       </span>
