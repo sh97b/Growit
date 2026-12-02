@@ -18,6 +18,10 @@ type Props = {
   sections: ConditionSection[]
   /** 켜진 조건의 값 이름들. 없으면 버튼이 "전체", 하나면 그 이름, 둘 이상이면 "조건 N"이다. */
   activeLabels: string[]
+  /** 버튼을 초록으로 강조할지. 기본은 켜진 조건이 있을 때(변화 탭은 항상 선택된 분야를 빼고 기간이 기본이 아닐 때만). */
+  highlight?: boolean
+  /** [모두 해제]를 켤지. 기본은 켜진 조건이 있을 때. */
+  canReset?: boolean
   onReset: () => void
 }
 
@@ -54,7 +58,7 @@ function SectionBody({ section }: { section: ConditionSection }) {
  * 돌아보기 세 탭 공용 [조건] 버튼. 분야·기간·제안 상태 같은 선택을 섹션으로 한 팝오버(웹)·시트(모바일)에 모은다.
  * 섹션 안은 단일 선택이고 선택은 즉시 적용된다.
  */
-export function ConditionFilter({ sections, activeLabels, onReset }: Props) {
+export function ConditionFilter({ sections, activeLabels, highlight, canReset, onReset }: Props) {
   const [open, setOpen] = useState(false)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const isDesktop = useIsDesktop()
@@ -70,7 +74,7 @@ export function ConditionFilter({ sections, activeLabels, onReset }: Props) {
     </div>
   )
   const resetButton = (
-    <button type="button" disabled={activeCount === 0} onClick={onReset} className="ui-btn ui-btn--ghost">
+    <button type="button" disabled={!(canReset ?? activeCount > 0)} onClick={onReset} className="ui-btn ui-btn--ghost">
       모두 해제
     </button>
   )
@@ -83,7 +87,7 @@ export function ConditionFilter({ sections, activeLabels, onReset }: Props) {
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => setOpen((prev) => !prev)}
-        className={['ui-btn ui-btn--secondary max-w-[min(14rem,60vw)]', activeCount > 0 ? 'ui-btn--active' : ''].join(' ')}
+        className={['ui-btn ui-btn--secondary max-w-[min(14rem,60vw)]', highlight ?? activeCount > 0 ? 'ui-btn--active' : ''].join(' ')}
       >
         <SlidersIcon width={16} height={16} aria-hidden="true" />
         <span className="min-w-0 truncate">{buttonText}</span>

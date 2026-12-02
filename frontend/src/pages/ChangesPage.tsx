@@ -466,7 +466,17 @@ export function ChangesPage() {
       ? [{ key: 'compare', label: `비교: ${PERIODS.find((p) => p.value === compareTo)?.label ?? ''}`, onRemove: () => setCompareTo('1W') }]
       : []
   const conditionNode = (
-    <ConditionFilter sections={[conditionSection, periodSection]} activeLabels={conditionChips.map((chip) => chip.label.replace(/^비교: /, ''))} onReset={() => setCompareTo('1W')} />
+    <ConditionFilter
+      sections={[conditionSection, periodSection]}
+      // 분야는 항상 하나 선택돼 있어 조건으로 세고, 초록 강조와 [모두 해제]는 기간이 기본(1주 전)이 아닐 때만 켠다.
+      activeLabels={[
+        hobbyOptions.find((option) => option.value === conditionSection.value)?.label ?? '분야',
+        ...conditionChips.map((chip) => chip.label.replace(/^비교: /, '')),
+      ]}
+      highlight={conditionChips.length > 0}
+      canReset={conditionChips.length > 0}
+      onReset={() => setCompareTo('1W')}
+    />
   )
   const desktopHeader = (
     <ReviewToolbar
