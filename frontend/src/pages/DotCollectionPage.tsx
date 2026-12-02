@@ -56,7 +56,7 @@ function DetailDialog({ goal, onClose }: { goal: DotGoal; onClose: () => void })
 
 /**
  * 도트 그림 도감. 홈 안의 모달이 아니라 따로 주소(/dots/collection)를 둔 이유: 완성한 그림이 쌓일수록 목록이 길어지고,
- * 뒤로 가기·새로고침·주소 공유가 되는 다른 상세 화면(/weeks/…, /records/…)과 같은 구조로 맞추려는 것이다.
+ * 뒤로 가기·새로고침·주소 공유가 되는 다른 상세 화면(/records/…)과 같은 구조로 맞추려는 것이다.
  * 항목의 큰 그림만 모달로 연다.
  */
 export function DotCollectionPage() {

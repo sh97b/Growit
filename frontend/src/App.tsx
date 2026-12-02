@@ -21,7 +21,6 @@ import { RoadmapLegacyRedirect, RoadmapPage } from './pages/RoadmapPage'
 import { RecordSavedPage } from './pages/RecordSavedPage'
 import { RecordsPage } from './pages/RecordsPage'
 import { SignupPage } from './pages/SignupPage'
-import { WeekDetailPage } from './pages/WeekDetailPage'
 import { AiPage } from './pages/settings/AiPage'
 import { DeleteAccountPage } from './pages/settings/DeleteAccountPage'
 import { HobbiesPage } from './pages/settings/HobbiesPage'
@@ -79,7 +78,7 @@ function App() {
         <Route path="/coach/history" element={<Navigate to="/coach" replace />} />
         <Route path="/coach/history/:id" element={<CoachHistoryDetailRedirect />} />
         <Route path="/changes/metrics" element={<Navigate to="/changes" replace />} />
-        <Route path="/weeks/:weekStart" element={<WeekDetailPage />} />
+        <Route path="/weeks/:weekStart" element={<Navigate to="/records" replace />} />
         <Route path="/dots/collection" element={<DotCollectionPage />} />
         <Route path="/roadmap" element={<RoadmapPage />} />
         <Route path="/growth" element={<GrowthPage />} />

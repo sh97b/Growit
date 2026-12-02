@@ -1,16 +1,12 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AiLabel } from '../components/AiLabel'
 import { Spinner } from '../components/AiProgress'
-import { AiViewCard } from '../components/AiViewCard'
 import { InfoTip } from '../components/InfoTip'
 import { CompareInsightZones, CompareInsights } from '../components/CompareInsights'
 import { Button } from '../components/Button'
-import { BottomSheet } from '../components/BottomSheet'
 import { ConditionChips, ConditionFilter } from '../components/ConditionFilter'
-import { ChartIcon, ChevronRightIcon, ListIcon, MoreIcon, SparkleIcon } from '../components/icons'
-import { FloatingPanel } from '../components/FloatingPanel'
 import { Dialog } from '../components/Dialog'
 import { FeedbackRow } from '../components/FeedbackRow'
 import { Loading } from '../components/Loading'
@@ -27,16 +23,13 @@ import {
   fetchAiUsage,
   fetchCompare,
   fetchCompareBasis,
-  fetchMetricsInterpretation,
   submitAiResultFeedback,
-  type AiViewResult,
   type CompareResult,
   isStructuredCompare,
   type CompareTo,
 } from '../lib/ai'
-import { addDays, formatDurationMinutes, formatMonthDay, startOfWeekLocal, todayLocalDate } from '../lib/date'
+import { formatDurationMinutes, formatMonthDay } from '../lib/date'
 import { fetchRecords } from '../lib/records'
-import { fetchWeeks, type WeekSummary } from '../lib/stats'
 
 const PERIODS: { value: CompareTo; label: string }[] = [
   { value: '1W', label: '1주 전' },
@@ -45,24 +38,6 @@ const PERIODS: { value: CompareTo; label: string }[] = [
   { value: '3M', label: '3개월 전' },
 ]
 
-const WEEK_COUNT = 12
-/** x축 라벨 간격(주 수가 많을수록 넓게 건너뛰어 겹치지 않게 한다). 선택한 주는 항상 보인다. */
-const LABEL_STEP = WEEK_COUNT > 8 ? 3 : WEEK_COUNT > 5 ? 2 : 1
-
-type Metric = 'days' | 'minutes' | 'tags'
-
-const METRIC_TABS: { value: Metric; label: string }[] = [
-  { value: 'days', label: '기록한 날' },
-  { value: 'minutes', label: '시간' },
-  { value: 'tags', label: '태그' },
-]
-
-/** "M/D" 형식(지시문 4). formatMonthDay의 "8월 24일"과 달리 그래프 x축 전용으로 짧게 쓴다. */
-function formatSlashDate(isoDate: string): string {
-  const [, month, day] = isoDate.split('-')
-  return `${Number(month)}/${Number(day)}`
-}
-
 export function ChangesPage() {
   const { data: currentUser, isLoading: userLoading } = useCurrentUser()
   const { data: activeHobbies, isLoading: hobbiesLoading } = useHobbies(false)
@@ -70,15 +45,10 @@ export function ChangesPage() {
   // O1(B.1): 기본 기간은 1주 전("변화 보기" 버튼 없이 페이지 진입과 동시에 바로 비교를 불러온다).
   const [compareTo, setCompareTo] = useState<CompareTo>('1W')
   const [feedbackError, setFeedbackError] = useState<string | null>(null)
-  const [metric, setMetric] = useState<Metric>('days')
-  const [selectedWeekStart, setSelectedWeekStart] = useState<string | null>(null)
   // 웹: 긴 내용(변화 해석 전체·주 요약·지표 해석)은 인라인으로 펼치지 않고 Dialog로 보여 준다.
-  const [dialog, setDialog] = useState<null | 'interpretation' | 'week' | 'metrics'>(null)
+  const [dialog, setDialog] = useState<null | 'interpretation'>(null)
   // 주별 흐름은 기본 화면에서 빼고, 웹은 떠 있는 작은 패널(열림·위치를 기억), 모바일은 아래에서 올라오는 시트로 보여 준다.
   // 웹의 떠 있는 패널은 한 번에 하나만 연다(주 요약·지표 해석·주별 흐름).
-  const [panel, setPanel] = useState<null | 'week' | 'metrics' | 'flow'>(null)
-  const [flowSheetOpen, setFlowSheetOpen] = useState(false)
-  const [moreOpen, setMoreOpen] = useState(false)
   const isDesktop = useIsDesktop()
   const queryClient = useQueryClient()
 
@@ -116,55 +86,6 @@ export function ChangesPage() {
   })
 
   const usageQuery = useQuery({ queryKey: ['ai', 'usage'], queryFn: fetchAiUsage })
-
-  const currentWeekStart = startOfWeekLocal(new Date())
-  const weeksFrom = addDays(currentWeekStart, -7 * (WEEK_COUNT - 1))
-  const weeksTo = todayLocalDate()
-
-  const weeksQuery = useQuery({
-    queryKey: ['stats', 'weeks', weeksFrom, weeksTo, effectiveHobbyId],
-    queryFn: () => fetchWeeks({ from: weeksFrom, to: weeksTo, hobbyId: effectiveHobbyId ?? undefined }),
-    enabled: effectiveHobbyId != null,
-  })
-
-  const weeks = weeksQuery.data ?? []
-  const metricsKey = ['ai', 'metrics', weeksFrom, weeksTo, effectiveHobbyId]
-  const metricsQuery = useQuery({
-    queryKey: metricsKey,
-    queryFn: () => fetchMetricsInterpretation({ hobbyId: effectiveHobbyId ?? undefined, from: weeksFrom, to: weeksTo }),
-    enabled: weeksQuery.isSuccess,
-    retry: false,
-  })
-
-  const maxMinutes = Math.max(1, ...weeks.map((w) => w.totalMinutes))
-  const topTags = useMemo(() => {
-    const counts = new Map<string, number>()
-    for (const week of weeks) {
-      for (const tag of week.tags) {
-        counts.set(tag.tag, (counts.get(tag.tag) ?? 0) + tag.count)
-      }
-    }
-    return [...counts.entries()].sort((a, b) => b[1] - a[1])
-  }, [weeks])
-  // 기본 선택 = 기록이 있는 가장 최근 주(기록이 하나도 없으면 이번 주).
-  const defaultWeekStart = useMemo(() => {
-    for (let i = weeks.length - 1; i >= 0; i -= 1) {
-      if (weeks[i].recordedDays > 0) return weeks[i].weekStart
-    }
-    return weeks[weeks.length - 1]?.weekStart
-  }, [weeks])
-  const effectiveWeekStart = selectedWeekStart ?? defaultWeekStart
-  const selectedWeek: WeekSummary | undefined = useMemo(
-    () => weeks.find((w) => w.weekStart === effectiveWeekStart),
-    [weeks, effectiveWeekStart],
-  )
-  const selectedWeekIndex = weeks.findIndex((w) => w.weekStart === effectiveWeekStart)
-  // O1(B.2): 기록이 없는 주는 아래 글자 목록에서 아예 빼고, 그래프 막대만 기준선으로 보여준다.
-  const recordedWeeks = useMemo(() => weeks.filter((w) => w.recordedDays > 0), [weeks])
-
-  useEffect(() => {
-    setSelectedWeekStart(null)
-  }, [effectiveHobbyId])
 
   if (userLoading || hobbiesLoading) {
     return <Loading />
@@ -413,40 +334,6 @@ export function ChangesPage() {
     </div>
   )
 
-  const selectedWeekSummary = selectedWeek ? (
-    <div className="flex flex-col gap-1.5 rounded-2xl bg-surface p-4">
-      <span className="t-sub font-semibold text-ink">
-        {/* O1(B.2): 한 줄로 쓰고 "주 0일" 같은 붙임 표기를 쓰지 않는다. */}
-        {formatMonthDay(selectedWeek.weekStart)} – {formatMonthDay(addDays(selectedWeek.weekStart, 6))} ·{' '}
-        {selectedWeek.recordedDays > 0 ? `${selectedWeek.recordedDays}일` : '기록 없음'}
-      </span>
-      {selectedWeek.recordedDays > 0 ? (
-        <span className="tabular-nums t-sub text-ink-2">{formatDurationMinutes(selectedWeek.totalMinutes)}</span>
-      ) : null}
-      <Link to={`/weeks/${selectedWeek.weekStart}`} className="inline-flex min-h-9 w-fit items-center gap-1 t-sub font-medium text-base-ink no-underline rounded-full px-2 -mx-2 hover:bg-[color-mix(in_srgb,var(--color-base)_10%,transparent)] focus-visible:bg-[color-mix(in_srgb,var(--color-base)_10%,transparent)]">
-        주 상세 보기
-        <ChevronRightIcon width={16} height={16} />
-      </Link>
-    </div>
-  ) : null
-
-
-  // ---- 웹(폭 1024 이상): 탭 줄·분야·기간·남은 횟수를 한 줄로 합치고, 두 열은 스크롤 없이 밀도로 맞춘다 ----
-  const panelButton = (key: 'week' | 'metrics' | 'flow', label: string, icon: ReactNode) => (
-    <button
-      type="button"
-      onClick={() => setPanel(panel === key ? null : key)}
-      aria-expanded={panel === key}
-      className={[
-        't-sub inline-flex h-10 items-center gap-1.5 rounded-lg border px-3 font-medium',
-        panel === key ? 'border-ink bg-ink text-white' : 'border-line-2 bg-white text-ink',
-      ].join(' ')}
-    >
-      {icon}
-      {label}
-    </button>
-  )
-
   const conditionSection = {
     key: 'hobby',
     label: '분야',
@@ -482,136 +369,9 @@ export function ChangesPage() {
     <ReviewToolbar
       title="나의 변화"
       condition={conditionNode}
-      aside={
-        <>
-          {panelButton('week', '주 요약', <ListIcon width={16} height={16} />)}
-          {panelButton('metrics', '지표 해석', <SparkleIcon width={16} height={16} />)}
-          {panelButton('flow', '주별 흐름', <ChartIcon width={16} height={16} />)}
-          {usageQuery.data ? <span className="ml-1 whitespace-nowrap t-sub text-ink-2">오늘 {usageQuery.data.remaining}회 남음</span> : null}
-        </>
-      }
+      aside={headerAction}
     />
   )
-
-  const weekSummaryLine = selectedWeek
-    ? `${formatMonthDay(selectedWeek.weekStart)} – ${formatMonthDay(addDays(selectedWeek.weekStart, 6))} · ${
-        selectedWeek.recordedDays > 0 ? `${selectedWeek.recordedDays}일 · ${formatDurationMinutes(selectedWeek.totalMinutes)}` : '기록 없음'
-      }`
-    : ''
-
-  // 차트 y축은 데이터 최댓값 기준(최소 4)이고, 높이는 180~240px로 제한한다. 값 라벨은 각 막대 바로 위에 붙는다.
-  const axisMax = Math.max(4, ...weeks.map((w) => (metric === 'days' ? w.recordedDays : 0)))
-
-  /** 주별 흐름 본문(떠 있는 패널·모바일 시트 공용): [기록한 날|시간|태그] 토글, 차트, 성장 링크. fill이면 패널 높이에 맞춰 차트가 늘어난다. */
-  const flowBody = (fill: boolean) => (
-    <>
-      <div className="flex flex-none items-center justify-between gap-3">
-        <span className="t-sub text-ink-2">최근 {WEEK_COUNT}주</span>
-        <div className="ui-seg" role="group" aria-label="지표">
-          {METRIC_TABS.map((tab) => (
-            <button
-              key={tab.value}
-              type="button"
-              aria-pressed={metric === tab.value}
-              onClick={() => setMetric(tab.value)}
-              className={[
-                'h-8 whitespace-nowrap rounded-md px-3 t-sub font-medium',
-                metric === tab.value ? 'bg-ink text-white' : 'bg-transparent text-ink-2',
-              ].join(' ')}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {weeksQuery.isError ? (
-        <Note variant="sand">
-          {weeksQuery.error instanceof ApiError ? weeksQuery.error.message : '잠시 후 다시 시도해 주세요'}
-        </Note>
-      ) : null}
-      {weeksQuery.isLoading ? <Loading /> : null}
-
-      {weeks.length > 0 ? (
-        metric === 'tags' ? (
-          <div className={['flex min-h-0 flex-col gap-2 overflow-hidden', fill ? 'flex-1' : ''].join(' ')}>
-            {topTags.length === 0 ? (
-              <p className="t-sub text-ink-2">아직 모을 수 있는 태그가 없어요.</p>
-            ) : (
-              <div className="flex flex-wrap content-start gap-2 overflow-hidden">
-                {topTags.slice(0, 12).map(([tag, count]) => (
-                  <Tag key={tag} variant="topic">
-                    {tag} · {count}
-                  </Tag>
-                ))}
-              </div>
-            )}
-          </div>
-        ) : (
-          <div className={['flex min-h-0 flex-col gap-1.5', fill ? 'flex-1' : ''].join(' ')}>
-            <div
-              role="img"
-              aria-label={`최근 ${WEEK_COUNT}주 ${metric === 'days' ? '한 주에 기록한 날 수' : '한 주에 쌓인 시간'}`}
-              className={['flex min-w-0 items-end gap-1.5', fill ? 'min-h-[80px] flex-1' : ''].join(' ')}
-              style={fill ? undefined : { height: 170 }}
-            >
-              {weeks.map((week) => {
-                const value = metric === 'days' ? week.recordedDays : week.totalMinutes
-                const ratio = metric === 'days' ? week.recordedDays / axisMax : week.totalMinutes / maxMinutes
-                const isSelected = week.weekStart === effectiveWeekStart
-                const valueLabel = metric === 'days' ? String(week.recordedDays) : formatDurationMinutes(week.totalMinutes)
-                const accessibleLabel = value > 0 ? valueLabel : '기록 없음'
-                return (
-                  <button
-                    key={week.weekStart}
-                    type="button"
-                    onClick={() => setSelectedWeekStart(week.weekStart)}
-                    aria-label={`${formatMonthDay(week.weekStart)} 주, ${accessibleLabel}`}
-                    aria-pressed={isSelected}
-                    className="flex h-full min-w-0 flex-1 flex-col items-center justify-end bg-transparent p-0"
-                  >
-                    {value > 0 ? (
-                      <>
-                        <b className="mb-0.5 h-[18px] flex-none whitespace-nowrap font-sans t-cap font-semibold leading-[18px] text-ink">
-                          {valueLabel}
-                        </b>
-                        <i
-                          style={{ height: `calc((100% - 20px) * ${Math.min(1, ratio)})`, minHeight: 3 }}
-                          className={['block w-full flex-none rounded-t', isSelected ? 'bg-base' : 'bg-[color-mix(in_srgb,var(--color-base)_58%,var(--color-paper))]'].join(' ')}
-                        />
-                      </>
-                    ) : (
-                      <i className="block h-px w-full flex-none bg-line-2" />
-                    )}
-                  </button>
-                )
-              })}
-            </div>
-            <div className="flex h-5 flex-none gap-1.5">
-              {weeks.map((week, index) => {
-                const isSelected = index === selectedWeekIndex
-                const showLabel = isSelected || (weeks.length - 1 - index) % LABEL_STEP === 0
-                return (
-                  <span key={week.weekStart} className="min-w-0 flex-1 text-center t-cap text-ink-2">
-                    {showLabel ? formatSlashDate(week.weekStart) : ''}
-                  </span>
-                )
-              })}
-            </div>
-          </div>
-        )
-      ) : null}
-
-      <Link
-        to="/growth"
-        className="inline-flex h-9 w-fit flex-none items-center gap-1 rounded-full px-2 t-sub font-medium text-base-ink no-underline hover:bg-[color-mix(in_srgb,var(--color-base)_10%,transparent)]"
-      >
-        성장에서 더 보기
-        <ChevronRightIcon width={16} height={16} />
-      </Link>
-    </>
-  )
-
 
   // ---- 웹(폭 1024 이상) 새 구성: 왼쪽 38% = 이전·최근 카드 + 숫자 비교 카드, 오른쪽 62% = 변화 해석 카드(전체 높이) ----
   const pairColumn = basisQuery.isLoading ? (
@@ -753,84 +513,6 @@ export function ChangesPage() {
     </section>
   )
 
-  // 떠 있는 패널 세 개(주 요약·지표 해석·주별 흐름)는 같은 컴포넌트를 쓰고 한 번에 하나만 연다.
-  const metricsPanelBody = (() => {
-    if (metricsQuery.isLoading || weeksQuery.isLoading) return <p className="t-body text-ink-2">기록을 천천히 읽고 있어요</p>
-    if (metricsQuery.isError) {
-      return (
-        <div className="flex flex-col items-start gap-2">
-          <p className="t-body text-ink-2">지금은 불러오지 못했어요</p>
-          <Button type="button" size="sm" variant="secondary" onClick={() => metricsQuery.refetch()}>
-            다시 받기
-          </Button>
-        </div>
-      )
-    }
-    if (!metricsQuery.data) return null
-    if (metricsQuery.data.locked) {
-      return (
-        <p className="t-body text-ink-2">
-          기록이 있는 주가 {metricsQuery.data.requiredWeeks ?? 2}주 모이면 해석이 열려요 ({metricsQuery.data.currentWeeks ?? 0}/
-          {metricsQuery.data.requiredWeeks ?? 2})
-        </p>
-      )
-    }
-    if (metricsQuery.data.empty) return <p className="t-body text-ink-2">이번 주는 쉬어 간 주예요.</p>
-    return (
-      <AiViewCard
-        label="지표 해석"
-        question="해석이 맞나요?"
-        isLoading={metricsQuery.isLoading}
-        isError={metricsQuery.isError}
-        error={metricsQuery.error}
-        data={metricsQuery.data}
-        onRetry={() => metricsQuery.refetch()}
-        onChange={(updated: AiViewResult) => queryClient.setQueryData(metricsKey, updated)}
-      />
-    )
-  })()
-
-  const weekPanelBody = selectedWeek ? (
-    <div className="flex flex-col gap-2">
-      <p className="t-body text-ink">{weekSummaryLine}</p>
-      {selectedWeek.tags.length > 0 ? (
-        <div className="flex flex-wrap gap-1.5">
-          {selectedWeek.tags.slice(0, 8).map((entry) => (
-            <Tag key={entry.tag} variant="topic">
-              {entry.tag} · {entry.count}
-            </Tag>
-          ))}
-        </div>
-      ) : (
-        <p className="t-sub text-ink-2">이 주에는 주제로 묶인 기록이 없어요.</p>
-      )}
-      <Link
-        to={`/weeks/${selectedWeek.weekStart}`}
-        className="t-sub inline-flex min-h-9 w-fit items-center gap-1 font-medium text-base-ink no-underline"
-      >
-        주 상세 보기
-        <ChevronRightIcon width={16} height={16} />
-      </Link>
-    </div>
-  ) : (
-    <p className="t-body text-ink-2">선택한 주가 없어요. 주별 흐름에서 주를 골라 보세요.</p>
-  )
-
-  const panelNode =
-    panel === 'flow' ? (
-      <FloatingPanel title="주별 흐름" storageKey="growit.changes.weeklyFlow" onClose={() => setPanel(null)}>
-        {flowBody(true)}
-      </FloatingPanel>
-    ) : panel === 'week' ? (
-      <FloatingPanel title="주 요약" storageKey="growit.changes.weekPanel" scroll autoHeight width={360} onClose={() => setPanel(null)}>
-        {weekPanelBody}
-      </FloatingPanel>
-    ) : panel === 'metrics' ? (
-      <FloatingPanel title="지표 해석" storageKey="growit.changes.metricsPanel" scroll autoHeight onClose={() => setPanel(null)}>
-        {metricsPanelBody}
-      </FloatingPanel>
-    ) : null
-
   const dialogs =
     dialog === 'interpretation' && result ? (
       <Dialog onClose={() => setDialog(null)} labelledBy="changes-dialog-title">
@@ -845,53 +527,6 @@ export function ChangesPage() {
           )}
         </div>
         <div className="mt-5 flex justify-end">
-          <Button type="button" variant="secondary" onClick={() => setDialog(null)}>
-            닫기
-          </Button>
-        </div>
-      </Dialog>
-    ) : dialog === 'week' && selectedWeek ? (
-      <Dialog onClose={() => setDialog(null)} labelledBy="changes-dialog-title">
-        <h2 id="changes-dialog-title" className="font-serif t-section font-semibold">
-          주 요약
-        </h2>
-        <div className="mt-3 flex flex-col gap-3">
-          {selectedWeekSummary}
-          {recordedWeeks.length > 0 ? (
-            <div className="flex flex-col">
-              {[...recordedWeeks].reverse().map((week) => (
-                <div key={week.weekStart} className="flex items-center justify-between gap-3 border-t border-line py-2.5 last:border-b">
-                  <span>{formatMonthDay(week.weekStart)} 주</span>
-                  <span className="tabular-nums font-semibold">
-                    {metric === 'minutes' ? formatDurationMinutes(week.totalMinutes) : `${week.recordedDays}일`}
-                  </span>
-                </div>
-              ))}
-            </div>
-          ) : null}
-        </div>
-        <div className="mt-5 flex justify-end">
-          <Button type="button" variant="secondary" onClick={() => setDialog(null)}>
-            닫기
-          </Button>
-        </div>
-      </Dialog>
-    ) : dialog === 'metrics' && metricsQuery.data ? (
-      <Dialog onClose={() => setDialog(null)} labelledBy="changes-dialog-title">
-        <h2 id="changes-dialog-title" className="sr-only">
-          지표 해석
-        </h2>
-        <AiViewCard
-          label="지표 해석"
-          question="해석이 맞나요?"
-          isLoading={metricsQuery.isLoading}
-          isError={metricsQuery.isError}
-          error={metricsQuery.error}
-          data={metricsQuery.data}
-          onRetry={() => metricsQuery.refetch()}
-          onChange={(updated: AiViewResult) => queryClient.setQueryData(metricsKey, updated)}
-        />
-        <div className="mt-4 flex justify-end">
           <Button type="button" variant="secondary" onClick={() => setDialog(null)}>
             닫기
           </Button>
@@ -914,13 +549,7 @@ export function ChangesPage() {
           </div>
           <div className="flex min-h-0 min-w-0 flex-col">{interpretationWeb}</div>
         </div>
-        {panelNode}
-        {panel === 'week' || panel === 'metrics' ? (
-        <BottomSheet title={panel === 'week' ? '주 요약' : '지표 해석'} onClose={() => setPanel(null)}>
-          {panel === 'week' ? weekPanelBody : metricsPanelBody}
-        </BottomSheet>
-      ) : null}
-      {dialogs}
+        {dialogs}
       </div>
     )
   }
@@ -930,49 +559,11 @@ export function ChangesPage() {
       <ReviewToolbar
         title="나의 변화"
         condition={conditionNode}
-        aside={
-          <button type="button" onClick={() => setMoreOpen(true)} aria-haspopup="dialog" className="ui-btn ui-btn--secondary">
-            <MoreIcon width={16} height={16} aria-hidden="true" />
-            더보기
-          </button>
-        }
+        aside={headerAction}
       />
       <ConditionChips chips={conditionChips} />
       {comparison}
-      {moreOpen ? (
-        <BottomSheet title="더보기" onClose={() => setMoreOpen(false)}>
-          <div className="flex flex-col">
-            {headerAction ? <p className="pb-2 t-sub text-ink-2">{headerAction}</p> : null}
-            {(
-              [
-                ['week', '주 요약', <ListIcon key="w" width={16} height={16} />],
-                ['metrics', '지표 해석', <SparkleIcon key="m" width={16} height={16} />],
-                ['flow', '주별 흐름', <ChartIcon key="f" width={16} height={16} />],
-              ] as const
-            ).map(([key, label, icon]) => (
-              <button
-                key={key}
-                type="button"
-                onClick={() => {
-                  setMoreOpen(false)
-                  if (key === 'flow') setFlowSheetOpen(true)
-                  else setPanel(key)
-                }}
-                className="flex min-h-11 items-center gap-2 border-t border-line t-body text-ink first:border-t-0"
-              >
-                {icon}
-                {label}
-              </button>
-            ))}
-          </div>
-        </BottomSheet>
-      ) : null}
       {dialogs}
-      {flowSheetOpen ? (
-        <FloatingPanel title="주별 흐름" storageKey="growit.changes.weeklyFlow" mobile onClose={() => setFlowSheetOpen(false)}>
-          {flowBody(false)}
-        </FloatingPanel>
-      ) : null}
     </div>
   )
 }

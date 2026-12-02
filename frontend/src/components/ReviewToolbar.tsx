@@ -31,7 +31,7 @@ export function ReviewToolbar({ title, search, condition, aside }: Props) {
               </div>
             ) : null}
             {condition}
-            {aside ? <div className="flex flex-none items-center gap-2 lg:ml-auto">{aside}</div> : null}
+            {aside ? <div className="flex flex-none items-center gap-2 ml-auto">{aside}</div> : null}
           </div>
         ) : null}
       </div>
