@@ -81,11 +81,11 @@ export function ActivityHeatmap({ weeks: fixedWeeks, hobbyId, toggle = false, ye
   const fitWeeks = Math.max(4, Math.min(FULL_WEEKS, Math.floor((box.w + GAP_PX) / (FIT_CELL_PX + GAP_PX))))
   // 폭에 칸이 정수 개만 들어가고 남는 폭은 칸 사이 간격에 나눠, 최신 주가 카드 안쪽 오른쪽 끝에 정확히 닿게 한다.
   const fitGap = fit && measured && fitWeeks > 1 && fitWeeks < FULL_WEEKS ? Math.max(GAP_PX, (box.w - fitWeeks * FIT_CELL_PX) / (fitWeeks - 1)) : GAP_PX
-  const homeCellRaw = Math.floor((box.h - (MONTH_LABEL_ROW_PX + 2) - 6 * GAP_PX) / 7)
+  // 홈은 52주를 모두 그리고 가로로 밀어 지난 달을 본다(스크롤바 자리 10px을 높이에서 뺀다).
+  const homeCellRaw = Math.floor((box.h - (MONTH_LABEL_ROW_PX + 2) - 10 - 6 * GAP_PX) / 7)
   const homeCell = Math.min(HOME_CELL_MAX_PX, homeCellRaw)
   const showHomeGrid = !home || !measured || homeCellRaw >= HOME_CELL_MIN_PX
-  const homeWeeks = Math.max(4, Math.min(FULL_WEEKS, Math.floor((box.w + GAP_PX) / (Math.max(HOME_CELL_MIN_PX, homeCell) + GAP_PX))))
-  const weeks = home ? (measured ? homeWeeks : fixedWeeks) : fit ? (measured ? fitWeeks : 12) : toggle ? (range === 'full' ? FULL_WEEKS : HALF_WEEKS) : fixedWeeks
+  const weeks = home ? (measured ? FULL_WEEKS : fixedWeeks) : fit ? (measured ? fitWeeks : 12) : toggle ? (range === 'full' ? FULL_WEEKS : HALF_WEEKS) : fixedWeeks
   const fixedCell = toggle && range === 'full'
   // 기록 탭 데스크톱(toggle 없는 52주)만 한 줄 고정 칸 + 가로 스크롤 모드를 쓴다.
   const scrollableSingleRow = weeks === FULL_WEEKS && !toggle && !home && !fit
@@ -144,7 +144,7 @@ export function ActivityHeatmap({ weeks: fixedWeeks, hobbyId, toggle = false, ye
   // 모두 "처음 보일 때 + weeks·카드 폭이 바뀔 때는 오른쪽 끝(최근)으로, 단 사용자가 이미 수동으로
   // 스크롤했다면 폭 변경 때 덮어쓰지 않는다"를 공유한다. useLayoutEffect로 페인트 전에 맞춰
   // "가장 오래된 달이 잠깐 보였다 사라지는" 깜박임을 없앤다.
-  const hasHorizontalScroll = fixedCell || scrollableSingleRow
+  const hasHorizontalScroll = fixedCell || scrollableSingleRow || home
   const suppressScrollTrackingRef = useRef(false)
   const userScrolledRef = useRef(false)
 
@@ -474,8 +474,18 @@ export function ActivityHeatmap({ weeks: fixedWeeks, hobbyId, toggle = false, ye
           }
         >
           <div
-            ref={fixedCell ? scrollRef : undefined}
-            className={fixedCell ? 'scrollbar-none overflow-x-auto overflow-y-hidden' : fit ? 'overflow-hidden' : 'overflow-x-visible overflow-y-hidden'}
+            ref={fixedCell || home ? scrollRef : undefined}
+            onScroll={home ? updateScrollButtons : undefined}
+            style={home ? { minWidth: 0, maxWidth: '100%', marginLeft: 'auto' } : undefined}
+            className={
+              fixedCell
+                ? 'scrollbar-none overflow-x-auto overflow-y-hidden'
+                : home
+                  ? 'scrollbar-thin-fade overflow-x-auto overflow-y-hidden'
+                  : fit
+                    ? 'overflow-hidden'
+                    : 'overflow-x-visible overflow-y-hidden'
+            }
           >
             {showHomeGrid ? renderClampedRow() : null}
           </div>

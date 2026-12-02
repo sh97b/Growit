@@ -278,6 +278,8 @@ export function RecordsPage() {
         listRef={containerRef}
         className="lg:min-h-0 lg:flex-1"
         footer={<Pagination page={page} totalPages={totalPages} onChange={setPage} />}
+        onSwipePrev={page > 0 ? () => setPage(page - 1) : undefined}
+        onSwipeNext={page < totalPages - 1 ? () => setPage(page + 1) : undefined}
       >
         {listLoading ? <Loading /> : null}
 

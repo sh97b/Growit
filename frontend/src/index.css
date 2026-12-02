@@ -354,6 +354,10 @@ select:focus-visible {
 }
 .scrollbar-thin-fade::-webkit-scrollbar {
   width: 8px;
+  height: 8px;
+}
+.scrollbar-thin-fade::-webkit-scrollbar-button {
+  display: none;
 }
 .scrollbar-thin-fade::-webkit-scrollbar-track {
   background: transparent;
