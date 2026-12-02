@@ -6,7 +6,7 @@ import { Spinner } from '../components/AiProgress'
 import { InfoTip } from '../components/InfoTip'
 import { CompareInsightZones, CompareInsights } from '../components/CompareInsights'
 import { Button } from '../components/Button'
-import { ConditionChips, ConditionFilter } from '../components/ConditionFilter'
+import { ConditionFilter } from '../components/ConditionFilter'
 import { Dialog } from '../components/Dialog'
 import { FeedbackRow } from '../components/FeedbackRow'
 import { Loading } from '../components/Loading'
@@ -531,7 +531,6 @@ export function ChangesPage() {
     return (
       <div className="flex min-h-0 flex-1 flex-col gap-4">
         {desktopHeader}
-        <ConditionChips chips={conditionChips} />
         {/* 도구줄 아래는 2열 그리드: 왼쪽 38%(최소 360px) 이전·최근·숫자 카드, 오른쪽 62% 변화 해석 카드.
             그리드 높이는 뷰포트에서 정해지고(container-type:size) 해석 항목은 그 높이에 맞춰 항목 단위로만 줄어든다. */}
         <div className="ch-grid grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)] gap-4 overflow-hidden whitespace-normal break-words" style={{ gridTemplateColumns: 'minmax(360px, 38fr) minmax(0, 62fr)' }}>
@@ -553,7 +552,6 @@ export function ChangesPage() {
         title="나의 변화"
         condition={conditionNode}
       />
-      <ConditionChips chips={conditionChips} />
       {comparison}
       {dialogs}
     </div>
