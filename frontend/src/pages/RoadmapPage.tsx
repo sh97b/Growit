@@ -13,6 +13,7 @@ import { Note } from '../components/Note'
 import {
   CheckIcon,
   ChevronDownIcon,
+  GripIcon,
   MoreIcon,
   PencilIcon,
   PlusIcon,
@@ -54,6 +55,9 @@ const iconButton =
 /** 웹의 항목 행 아이콘: 평소엔 숨기고 행 hover·포커스에서만 보인다(키보드 포커스로도 나타난다). */
 const rowIconButton =
   'inline-flex h-8 w-8 flex-none items-center justify-center rounded-md text-ink-2 hover:bg-[color-mix(in_srgb,var(--color-ink)_6%,transparent)] focus-visible:bg-[color-mix(in_srgb,var(--color-ink)_6%,transparent)] disabled:opacity-40'
+/** 드래그 손잡이 영역 24×32px: 평소 연한 회색, hover·포커스에서 진하게. */
+const dragHandle =
+  'inline-flex h-[32px] w-[24px] flex-none cursor-grab items-center justify-center rounded-md text-ink-3 hover:text-ink focus-visible:text-ink disabled:opacity-40'
 const BASE_TINT = 'color-mix(in_srgb,var(--color-base)_12%,white)'
 
 function errorMessageOf(error: unknown): string {
@@ -999,6 +1003,11 @@ function StepRail({
               ].join(' ')}
               style={isSelected ? { background: BASE_TINT.replace(/_/g, ' ') } : undefined}
             >
+              {onReorder ? (
+                <span aria-hidden="true" className="hidden h-[32px] w-[24px] flex-none cursor-grab items-center justify-center text-ink-3 hover:text-ink lg:inline-flex">
+                  <GripIcon />
+                </span>
+              ) : null}
               <span
                 aria-hidden="true"
                 className="flex h-7 w-7 flex-none items-center justify-center rounded-full bg-white t-sub font-semibold ring-1 ring-line-2"
@@ -1500,11 +1509,11 @@ function ItemRow({
         <button
           type="button"
           {...keyProps}
-          className={`${rowIconButton} ${reveal} cursor-grab`}
+          className={`${dragHandle} ${reveal}`}
           aria-label={`${item.text} 순서 옮기기. 스페이스로 집고 방향키로 옮긴 뒤 스페이스로 놓아요`}
           title="끌어서 옮기거나, 스페이스로 집어 방향키로 옮겨요"
         >
-          <span aria-hidden="true" className="text-base leading-none tracking-[-0.2em]">⋮⋮</span>
+          <GripIcon />
         </button>
         {checkbox}
         {expandButton}

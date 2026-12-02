@@ -286,3 +286,14 @@ export function ClockIcon(props: SVGProps<SVGSVGElement>) {
     </Icon>
   )
 }
+
+/** 드래그 손잡이: 점 지름 3px, 간격 4px 동일한 2열×3행 격자(10×17px). 색은 글자색(currentColor)을 따른다. */
+export function GripIcon({ className }: { className?: string }) {
+  const cx = [1.5, 8.5]
+  const cy = [1.5, 8.5, 15.5]
+  return (
+    <svg width="10" height="17" viewBox="0 0 10 17" fill="currentColor" aria-hidden="true" focusable="false" className={className}>
+      {cy.flatMap((y) => cx.map((x) => <circle key={`${x}-${y}`} cx={x} cy={y} r="1.5" />))}
+    </svg>
+  )
+}

@@ -5,7 +5,7 @@ import { AiProgressCard } from './AiProgress'
 import { BlockEditor } from './RoadmapBlockEditors'
 import { Button } from './Button'
 import { FloatingPanel } from './FloatingPanel'
-import { CheckCircleIcon, ClockIcon, LinkIcon, MoreIcon, PencilIcon, SearchIcon, SparkleIcon } from './icons'
+import { CheckCircleIcon, ClockIcon, GripIcon, LinkIcon, MoreIcon, PencilIcon, SearchIcon, SparkleIcon } from './icons'
 import { useIsDesktop } from '../hooks/useIsDesktop'
 import { useDragSort } from '../hooks/useDragSort'
 import {
@@ -279,9 +279,9 @@ export function RoadmapItemBlocks({ itemId, hobbyId, readOnly }: { itemId: numbe
                     {...keyboardProps(block.id, KIND_INFO[block.kind].name)}
                     aria-label={`${KIND_INFO[block.kind].name} 블록 순서 옮기기. 스페이스로 집고 방향키로 옮긴 뒤 스페이스로 놓아요`}
                     title="끌어서 옮기거나, 스페이스로 집어 방향키로 옮겨요"
-                    className="inline-flex h-7 w-6 flex-none cursor-grab items-center justify-center rounded-md text-ink-3 opacity-0 hover:bg-surface focus-visible:opacity-100 group-hover:opacity-100"
+                    className="inline-flex h-[32px] w-[24px] flex-none cursor-grab items-center justify-center rounded-md text-ink-3 opacity-0 hover:text-ink focus-visible:opacity-100 group-hover:opacity-100"
                   >
-                    <span aria-hidden="true" className="text-base leading-none tracking-[-0.2em]">⋮⋮</span>
+                    <GripIcon />
                   </button>
                 ) : null}
                 <span className="flex flex-none items-center gap-1.5 t-cap font-medium text-ink-2">
