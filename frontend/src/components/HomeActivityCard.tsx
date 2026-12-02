@@ -3,7 +3,7 @@ import { useElementSize } from '../hooks/useElementSize'
 import { useActivityView } from '../hooks/useActivityView'
 import type { ActivityView } from '../lib/dots'
 import { ActivityHeatmap, HeatmapLegend } from './ActivityHeatmap'
-import { DotFooter, DotPanel } from './DotPanel'
+import { DotPanel } from './DotPanel'
 
 const OPTIONS: { value: ActivityView; label: string }[] = [
   { value: 'grass', label: '잔디' },
@@ -55,7 +55,6 @@ export function HomeActivityCard({
         <div key={view} className="fade-150 flex min-h-0 flex-1 flex-col">
           {view === 'dot' ? <DotPanel fit /> : (grass ?? <ActivityHeatmap weeks={26} home />)}
         </div>
-        {view === 'dot' ? <DotFooter /> : null}
       </section>
     )
   }
@@ -94,7 +93,6 @@ function MobileActivityCard({ view, setView, grass }: { view: ActivityView; setV
           <div className="flex min-h-0 flex-1 flex-col">
             <DotPanel fit={!!grassHeight} />
           </div>
-          <DotFooter />
         </div>
       ) : (
         <div ref={ref} className="fade-150">

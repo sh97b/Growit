@@ -28,13 +28,13 @@ function CollectionLink() {
  * 도트 보기일 때 카드 맨 아래에 두는 작은 텍스트 링크 한 줄(왼쪽 "도감 보기", 오른쪽 "그만두기"). 진행 중인 그림이 있을 때만 보인다.
  * "그만두기"는 한 번 더 물어보고, 그만둔 그림은 보관만 되고 화면에서는 사라진다.
  */
-export function DotFooter() {
+export function DotFooter({ inline = false }: { inline?: boolean }) {
   const query = useDotsCurrent()
   const goal = query.data?.goal
-  return goal ? <StopLinks goal={goal} /> : null
+  return goal ? <StopLinks goal={goal} inline={inline} /> : null
 }
 
-function StopLinks({ goal }: { goal: DotGoal }) {
+function StopLinks({ goal, inline }: { goal: DotGoal; inline: boolean }) {
   const [confirming, setConfirming] = useState(false)
   const stoppingRef = useRef(false)
   const stop = useStopDot()
@@ -45,14 +45,14 @@ function StopLinks({ goal }: { goal: DotGoal }) {
   }
 
   return (
-    <div className="flex min-h-11 flex-none items-center justify-between">
-      <Link to="/dots/collection" className="inline-flex min-h-11 items-center t-cap font-medium text-ink-3 no-underline hover:text-ink-2">
+    <div className={['flex flex-none items-center justify-between', inline ? 'min-h-9 gap-2' : 'min-h-11'].join(' ')}>
+      <Link to="/dots/collection" className="inline-flex min-h-9 items-center lg:min-h-9 t-cap font-medium text-ink-3 no-underline hover:text-ink-2">
         도감 보기
       </Link>
       <button
         type="button"
         onClick={() => setConfirming(true)}
-        className="inline-flex min-h-11 items-center t-cap font-medium text-ink-3 hover:text-ink-2"
+        className="inline-flex min-h-9 items-center t-cap font-medium text-ink-3 hover:text-ink-2"
       >
         그만두기
       </button>
@@ -188,7 +188,7 @@ function DotPanelBody({ onStart, fit, compact }: { onStart: () => void; fit: boo
       ].join(' ')}
     >
       {pictureArea(picture)}
-      {text ? <div className={wide ? 'flex min-h-0 min-w-0 flex-1 flex-col justify-center overflow-hidden' : 'flex-none'}>{text}</div> : null}
+      {text ? <div className={wide ? 'flex min-h-0 min-w-0 flex-none basis-[30%] flex-col justify-center overflow-hidden' : 'flex-none'}>{text}</div> : null}
     </div>
   )
 
@@ -223,6 +223,7 @@ function DotPanelBody({ onStart, fit, compact }: { onStart: () => void; fit: boo
           <p className="t-body text-ink-2">{shown.filledCount === 0 ? '기록한 날마다 한 칸씩 채워져요' : `완성까지 ${remaining}칸 남았어요`}</p>
         ) : null}
         {roomy && done ? <CollectionLink /> : null}
+        {done ? null : <DotFooter inline={wide} />}
       </div>,
     )
   }
