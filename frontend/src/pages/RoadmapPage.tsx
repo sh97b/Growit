@@ -1,6 +1,8 @@
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type RefObject, type FormEvent, type KeyboardEvent, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, Navigate, useParams, useSearchParams } from 'react-router-dom'
+import { AnchoredPopover } from '../components/AnchoredPopover'
+import { BottomSheet } from '../components/BottomSheet'
 import { Spinner } from '../components/AiProgress'
 import { Button } from '../components/Button'
 import { Dialog } from '../components/Dialog'
@@ -165,7 +167,72 @@ function ActionMenu({ label, items, small = false }: { label: string; items: Men
   )
 }
 
-/** 목표일 칩. 누르면 팝오버가 열리고 날짜 입력은 그 안에만 있다. 지우기로 목표일을 비운다. */
+/**
+ * 목표일 입력. 웹은 칩·버튼 아래 작은 팝오버(뷰포트 안으로 보정), 모바일은 바텀 시트(날짜 입력 + [지우기][저장]).
+ * 저장·지우기를 눌러야 반영된다.
+ */
+function DateEditorPopup({
+  anchorRef,
+  value,
+  onSave,
+  onClose,
+}: {
+  anchorRef: RefObject<HTMLElement | null>
+  value: string | null
+  onSave: (value: string | null) => void
+  onClose: () => void
+}) {
+  const isDesktop = useIsDesktop()
+  const [draft, setDraft] = useState(value ?? '')
+  const field = (
+    <label className="flex flex-col gap-1.5 whitespace-nowrap t-sub font-medium">
+      목표일
+      <Input type="date" value={draft} min={todayLocalDate()} onChange={(event) => setDraft(event.target.value)} aria-label="목표일 날짜" />
+    </label>
+  )
+  const actions = (
+    <>
+      <Button
+        type="button"
+        variant="secondary"
+        disabled={!value && !draft}
+        onClick={() => {
+          onSave(null)
+          onClose()
+        }}
+      >
+        지우기
+      </Button>
+      <Button
+        type="button"
+        disabled={!draft}
+        onClick={() => {
+          onSave(draft || null)
+          onClose()
+        }}
+      >
+        저장
+      </Button>
+    </>
+  )
+  if (isDesktop) {
+    return (
+      <AnchoredPopover anchorRef={anchorRef} onClose={onClose} label="목표일" className="w-64 max-w-[calc(100vw-1rem)]">
+        <div className="flex flex-col gap-3 p-3">
+          {field}
+          <div className="flex justify-end gap-2">{actions}</div>
+        </div>
+      </AnchoredPopover>
+    )
+  }
+  return (
+    <BottomSheet title="목표일" onClose={onClose} footer={actions}>
+      {field}
+    </BottomSheet>
+  )
+}
+
+/** 목표일 칩(로드맵을 만들기 전 목표일 고르기용). 누르면 목표일 입력이 열린다. */
 function DateChip({
   value,
   onChange,
@@ -175,10 +242,12 @@ function DateChip({
   onChange: (value: string | null) => void
   disabled?: boolean
 }) {
-  const { open, setOpen, rootRef } = usePopover()
+  const [open, setOpen] = useState(false)
+  const anchorRef = useRef<HTMLButtonElement>(null)
   return (
-    <div ref={rootRef} className="relative flex flex-none items-center">
+    <div className="relative flex flex-none items-center">
       <button
+        ref={anchorRef}
         type="button"
         aria-haspopup="dialog"
         aria-expanded={open}
@@ -191,40 +260,45 @@ function DateChip({
         <ChevronDownIcon width={14} height={14} className="flex-none text-ink-2" />
       </button>
       {value && value < todayLocalDate() ? <span className="ml-2 whitespace-nowrap t-cap text-ink-3">지난 날짜예요</span> : null}
+      {open ? <DateEditorPopup anchorRef={anchorRef} value={value} onSave={onChange} onClose={() => setOpen(false)} /> : null}
+    </div>
+  )
+}
+
+/** 머리줄 ⋯ 메뉴. body 포털 팝오버라 뷰포트 안으로 보정된다. */
+function HeaderMenu({ items, buttonRef }: { items: MenuEntry[]; buttonRef: RefObject<HTMLButtonElement | null> }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <div className="flex-none">
+      <button
+        ref={buttonRef}
+        type="button"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label="로드맵 메뉴"
+        className={iconButton + ' lg:h-10 lg:w-10'}
+        onClick={() => setOpen((prev) => !prev)}
+      >
+        <MoreIcon width={18} height={18} />
+      </button>
       {open ? (
-        <div
-          role="dialog"
-          aria-label="목표일"
-          className="absolute right-0 top-full z-20 mt-1.5 flex w-64 flex-col gap-2 rounded-lg border border-line-2 bg-white p-3 shadow-sm lg:right-0"
-        >
-          <label className="flex flex-col gap-1.5 whitespace-nowrap t-sub font-medium">
-            목표일
-            <Input
-              type="date"
-              value={value ?? ''}
-              min={todayLocalDate()}
-              onChange={(event) => onChange(event.target.value || null)}
-              aria-label="목표일 날짜"
-            />
-          </label>
-          <div className="flex gap-2">
-            <Button
+        <AnchoredPopover anchorRef={buttonRef} onClose={() => setOpen(false)} role="menu" label="로드맵 메뉴" minWidth={176} className="p-1.5">
+          {items.map((entry) => (
+            <button
+              key={entry.label}
               type="button"
-              size="sm"
-              variant="secondary"
-              disabled={!value}
+              role="menuitem"
+              disabled={entry.disabled}
               onClick={() => {
-                onChange(null)
                 setOpen(false)
+                entry.onSelect()
               }}
+              className="flex min-h-[44px] w-full items-center whitespace-nowrap rounded-md px-3 text-left t-sub text-ink hover:bg-surface focus-visible:bg-surface disabled:opacity-40 lg:min-h-10"
             >
-              지우기
-            </Button>
-            <Button type="button" size="sm" onClick={() => setOpen(false)}>
-              닫기
-            </Button>
-          </div>
-        </div>
+              {entry.label}
+            </button>
+          ))}
+        </AnchoredPopover>
       ) : null}
     </div>
   )
@@ -244,6 +318,12 @@ export function RoadmapPage() {
     return Number.isFinite(fromUrl) && fromUrl > 0 ? fromUrl : readStoredHobbyId()
   })
   const [view, setView] = useState<'active' | 'archive'>('active')
+  const [confirming, setConfirming] = useState<Confirming>(null)
+  const [headerError, setHeaderError] = useState<string | null>(null)
+  const [goalNoteOpen, setGoalNoteOpen] = useState(false)
+  const [dateOpen, setDateOpen] = useState(false)
+  const menuButtonRef = useRef<HTMLButtonElement>(null)
+  const chipRef = useRef<HTMLButtonElement>(null)
 
   const list = hobbies ?? []
   const recentHobbyId = recentQuery.data?.items[0]?.hobbyId ?? null
@@ -254,12 +334,16 @@ export function RoadmapPage() {
     list[0] ??
     null
 
-  const archivedQuery = useArchivedRoadmaps(selected?.id ?? 0)
-  const archivedCount = archivedQuery.data?.length ?? 0
+  const roadmapQuery = useRoadmap(selected?.id ?? 0)
+  const roadmap = roadmapQuery.data ?? null
+  const updateTarget = useUpdateRoadmapTarget(selected?.id ?? 0)
 
   function pick(id: number) {
     setPickedId(id)
     writeStoredHobbyId(id)
+    setConfirming(null)
+    setHeaderError(null)
+    setGoalNoteOpen(false)
   }
 
   let body
@@ -280,49 +364,101 @@ export function RoadmapPage() {
   } else if (view === 'archive') {
     body = <ArchiveView key={selected.id} hobby={selected} onRestored={() => setView('active')} />
   } else {
-    body = <HobbyRoadmap key={selected.id} hobby={selected} />
+    body = (
+      <HobbyRoadmap
+        key={selected.id}
+        hobby={selected}
+        confirming={confirming}
+        onAskConfirm={setConfirming}
+        goalNoteOpen={goalNoteOpen}
+        onDismissGoalNote={dismissGoalNote}
+      />
+    )
   }
+
+  function onGoalSaved() {
+    try {
+      if (sessionStorage.getItem(GOAL_NOTE_DISMISSED_KEY) === '1') return
+    } catch {
+      // 저장소를 못 읽어도 안내는 보여 준다.
+    }
+    setGoalNoteOpen(true)
+  }
+  function dismissGoalNote() {
+    setGoalNoteOpen(false)
+    try {
+      sessionStorage.setItem(GOAL_NOTE_DISMISSED_KEY, '1')
+    } catch {
+      // 저장소를 못 써도 이 화면에서는 닫힌다.
+    }
+  }
+
+  // 머리줄: 웹은 한 줄 [분야][목표 문장+✎][목표일 칩][⋯], 모바일은 [분야][⋯] 아래에 목표 문장+✎+목표일 칩.
+  const activeView = view === 'active'
+  const hasRoadmap = !!roadmap
+  const menuItems: MenuEntry[] = [
+    ...(activeView && hasRoadmap ? [{ label: '목표일 설정', onSelect: () => setDateOpen(true) }] : []),
+    activeView ? { label: '보관함 보기', onSelect: () => setView('archive') } : { label: '진행 중 로드맵 보기', onSelect: () => setView('active') },
+    ...(activeView && hasRoadmap
+      ? [
+          { label: '새로 만들기', onSelect: () => setConfirming('renew') },
+          { label: '보관', onSelect: () => setConfirming('archive') },
+        ]
+      : []),
+  ]
+  const dateChip =
+    activeView && roadmap?.targetDate ? (
+      <button
+        ref={chipRef}
+        type="button"
+        aria-haspopup="dialog"
+        aria-label={`목표일 ${shortDate(roadmap.targetDate)}, 바꾸기`}
+        onClick={() => setDateOpen(true)}
+        className="inline-flex h-9 flex-none items-center whitespace-nowrap rounded-full border border-line-2 bg-white px-3 t-cap font-medium text-ink"
+      >
+        {shortDate(roadmap.targetDate)}
+      </button>
+    ) : null
+  const header = selected ? (
+    <div className="flex flex-none flex-wrap items-center gap-2 lg:flex-nowrap lg:gap-3">
+      <div className="order-1 min-w-0 flex-1 lg:flex-none">
+        <Dropdown
+          aria-label="분야"
+          value={String(selected.id)}
+          options={list.map((hobby) => ({ value: String(hobby.id), label: hobby.name }))}
+          onChange={(value) => {
+            setView('active')
+            pick(Number(value))
+          }}
+        />
+      </div>
+      <div className="order-2 ml-auto lg:order-4 lg:ml-0">
+        <HeaderMenu items={menuItems} buttonRef={menuButtonRef} />
+      </div>
+      <div className="order-3 flex min-w-0 basis-full items-center gap-2 lg:flex-1 lg:basis-auto">
+        <GoalLine key={selected.id} hobby={selected} onError={setHeaderError} onSaved={onGoalSaved} />
+        {dateChip}
+      </div>
+    </div>
+  ) : null
 
   return (
     <div className="flex flex-col gap-3 lg:min-h-0 lg:flex-1">
-      <div className="flex flex-none flex-wrap items-center justify-between gap-x-3 gap-y-2">
-        <h1 className="ui-page-title">로드맵</h1>
-        {selected ? (
-          <div className="flex items-center gap-2">
-            <div className="ui-seg" role="group" aria-label="로드맵 보기">
-              {(
-                [
-                  ['active', '진행 중'],
-                  ['archive', `보관함 ${archivedCount}`],
-                ] as const
-              ).map(([value, label]) => (
-                <button
-                  key={value}
-                  type="button"
-                  aria-pressed={view === value}
-                  onClick={() => setView(value)}
-                  className={[
-                    'h-10 whitespace-nowrap rounded-md px-3.5 t-sub font-medium lg:h-8',
-                    view === value ? 'bg-ink text-white' : 'bg-transparent text-ink-2',
-                  ].join(' ')}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-            <Dropdown
-              aria-label="분야"
-              value={String(selected.id)}
-              options={list.map((hobby) => ({ value: String(hobby.id), label: hobby.name }))}
-              onChange={(value) => {
-                setView('active')
-                pick(Number(value))
-              }}
-            />
-          </div>
-        ) : null}
-      </div>
+      <h1 className="ui-page-title flex-none">로드맵</h1>
+      {header}
+      {headerError ? <Note variant="sand">{headerError}</Note> : null}
       {body}
+      {dateOpen && roadmap ? (
+        <DateEditorPopup
+          anchorRef={roadmap.targetDate ? chipRef : menuButtonRef}
+          value={roadmap.targetDate}
+          onSave={(value) => {
+            setHeaderError(null)
+            updateTarget.mutate({ id: roadmap.id, targetDate: value }, { onError: (error) => setHeaderError(errorMessageOf(error)) })
+          }}
+          onClose={() => setDateOpen(false)}
+        />
+      ) : null}
     </div>
   )
 }
@@ -352,7 +488,7 @@ function GoalLine({ hobby, onError, onSaved }: { hobby: Hobby; onError: (message
 
   if (editing || !goal) {
     return (
-      <form className="flex min-w-0 flex-col gap-2 lg:flex-row lg:items-center" onSubmit={save}>
+      <form className="flex min-w-0 flex-1 items-center gap-2" onSubmit={save}>
         <Input
           value={draft}
           maxLength={200}
@@ -360,28 +496,23 @@ function GoalLine({ hobby, onError, onSaved }: { hobby: Hobby; onError: (message
           placeholder="예: 코드 전환 익숙해지기"
           aria-label={`${hobby.name} 목표`}
           autoFocus={editing}
-          className="lg:min-w-[20rem] lg:flex-1"
+          className="min-w-0 flex-1"
         />
-        <div className="flex gap-2">
-          <Button type="submit" disabled={updateHobby.isPending || (!goal && !draft.trim())}>
-            저장
+        <Button type="submit" disabled={updateHobby.isPending || (!goal && !draft.trim())}>
+          저장
+        </Button>
+        {editing ? (
+          <Button type="button" variant="secondary" onClick={() => setEditing(false)}>
+            취소
           </Button>
-          {editing ? (
-            <Button type="button" variant="secondary" onClick={() => setEditing(false)}>
-              취소
-            </Button>
-          ) : null}
-        </div>
+        ) : null}
       </form>
     )
   }
 
   return (
-    <div className="flex min-w-0 items-center gap-1">
-      <p
-        title={goal}
-        className="min-w-0 flex-1 break-words t-key lg:truncate"
-      >
+    <div className="flex min-w-0 flex-1 items-center gap-1">
+      <p title={goal} className="min-w-0 flex-1 break-words font-serif t-body-lg line-clamp-2 lg:line-clamp-1">
         {goal}
       </p>
       <button
@@ -403,14 +534,25 @@ type Confirming = null | 'renew' | 'archive'
 
 const GOAL_NOTE_DISMISSED_KEY = 'growit.roadmap.goalNoteDismissed'
 
-function HobbyRoadmap({ hobby }: { hobby: Hobby }) {
+function HobbyRoadmap({
+  hobby,
+  confirming,
+  onAskConfirm,
+  goalNoteOpen,
+  onDismissGoalNote,
+}: {
+  hobby: Hobby
+  confirming: Confirming
+  onAskConfirm: (value: Confirming) => void
+  goalNoteOpen: boolean
+  onDismissGoalNote: () => void
+}) {
   const hobbyId = hobby.id
   const { data: roadmap, isLoading, isError } = useRoadmap(hobbyId)
   const create = useCreateRoadmap(hobbyId)
   const archive = useArchiveRoadmap(hobbyId)
   const [targetDraft, setTargetDraft] = useState<string | null>(null)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
-  const [confirming, setConfirming] = useState<Confirming>(null)
   const [notice, setNotice] = useState<string | null>(null)
 
   // 로드맵 만들기는 이 버튼을 눌렀을 때만 요청한다(화면을 열 때 자동으로 만들지 않는다).
@@ -422,7 +564,7 @@ function HobbyRoadmap({ hobby }: { hobby: Hobby }) {
   function renew() {
     if (!roadmap) return
     setErrorMessage(null)
-    setConfirming(null)
+    onAskConfirm(null)
     archive.mutate(roadmap.id, {
       onSuccess: () => generate(roadmap.targetDate),
       onError: (error) => setErrorMessage(errorMessageOf(error)),
@@ -432,7 +574,7 @@ function HobbyRoadmap({ hobby }: { hobby: Hobby }) {
   function archiveOnly() {
     if (!roadmap) return
     setErrorMessage(null)
-    setConfirming(null)
+    onAskConfirm(null)
     archive.mutate(roadmap.id, { onError: (error) => setErrorMessage(errorMessageOf(error)) })
   }
 
@@ -461,7 +603,6 @@ function HobbyRoadmap({ hobby }: { hobby: Hobby }) {
   } else if (!roadmap) {
     body = (
       <div className="flex flex-col gap-4 lg:max-w-3xl">
-        <GoalLine hobby={hobby} onError={setErrorMessage} />
         {goal ? (
           <div className="flex flex-col gap-3">
             <div className="flex flex-wrap items-center gap-3">
@@ -492,7 +633,9 @@ function HobbyRoadmap({ hobby }: { hobby: Hobby }) {
         roadmap={roadmap}
         hobby={hobby}
         confirming={confirming}
-        onAskConfirm={setConfirming}
+        onAskConfirm={onAskConfirm}
+        goalNoteOpen={goalNoteOpen}
+        onDismissGoalNote={onDismissGoalNote}
         onRenew={renew}
         onArchiveOnly={archiveOnly}
         onError={setErrorMessage}
@@ -520,6 +663,8 @@ function RoadmapBody({
   onArchiveOnly,
   onError,
   onNotice,
+  goalNoteOpen = false,
+  onDismissGoalNote,
   readOnly = false,
   banner,
 }: {
@@ -532,36 +677,19 @@ function RoadmapBody({
   onArchiveOnly: () => void
   onError: (message: string | null) => void
   onNotice: (message: string | null) => void
+  goalNoteOpen?: boolean
+  onDismissGoalNote?: () => void
   /** 보관한 로드맵 보기: 체크·수정·추가·삭제를 모두 막고 머리줄 자리에 banner를 둔다. */
   readOnly?: boolean
   banner?: ReactNode
 }) {
   const hobbyId = hobby.id
   const desktop = useIsDesktop()
-  const updateTarget = useUpdateRoadmapTarget(hobbyId)
   const reorderStep = useUpdateStep(hobbyId)
   const [selectedId, setSelectedId] = useState<number | null>(null)
   const [open, setOpen] = useState<Record<number, boolean>>({})
   const [adding, setAdding] = useState(false)
   const currentId = currentStepId(roadmap.steps)
-  // 목표를 고쳐 저장하면 AI를 부르지 않고 문장만 바꾼 뒤 한 줄로 알려 준다. 한 번 닫으면 이 세션에서는 다시 띄우지 않는다.
-  const [goalNoteOpen, setGoalNoteOpen] = useState(false)
-  function onGoalSaved() {
-    try {
-      if (sessionStorage.getItem(GOAL_NOTE_DISMISSED_KEY) === '1') return
-    } catch {
-      // 저장소를 못 읽어도 안내는 보여 준다.
-    }
-    setGoalNoteOpen(true)
-  }
-  function dismissGoalNote() {
-    setGoalNoteOpen(false)
-    try {
-      sessionStorage.setItem(GOAL_NOTE_DISMISSED_KEY, '1')
-    } catch {
-      // 저장소를 못 써도 이 화면에서는 닫힌다.
-    }
-  }
   // 처음 열 때(고른 단계가 없을 때)와 고른 단계가 사라졌을 때는 현재 단계를 고른다.
   const selected =
     roadmap.steps.find((step) => step.id === selectedId) ??
@@ -569,28 +697,8 @@ function RoadmapBody({
     roadmap.steps[0] ??
     null
 
-  function changeTarget(value: string | null) {
-    onError(null)
-    updateTarget.mutate({ id: roadmap.id, targetDate: value }, { onError: (error) => onError(errorMessageOf(error)) })
-  }
-
-  const header = readOnly ? (
-    banner
-  ) : (
-    <div className="flex flex-none flex-wrap items-center gap-x-2 gap-y-1 lg:flex-nowrap lg:gap-3">
-      <div className="min-w-0 basis-full lg:flex-1 lg:basis-auto">
-        <GoalLine hobby={hobby} onError={onError} onSaved={onGoalSaved} />
-      </div>
-      <DateChip value={roadmap.targetDate} onChange={changeTarget} disabled={updateTarget.isPending} />
-      <ActionMenu
-        label="로드맵 메뉴"
-        items={[
-          { label: '새로 만들기', onSelect: () => onAskConfirm('renew') },
-          { label: '보관', onSelect: () => onAskConfirm('archive') },
-        ]}
-      />
-    </div>
-  )
+  // 머리줄(분야·목표·목표일·⋯)은 페이지 위쪽으로 옮겼다. 보관한 로드맵 보기에서만 안내 줄을 둔다.
+  const header = readOnly ? banner : null
 
   const confirmRow = !readOnly && confirming ? (
     <div className="flex flex-none flex-wrap items-center gap-x-3 gap-y-2 rounded-xl bg-surface px-4 py-2">
@@ -634,7 +742,7 @@ function RoadmapBody({
       <button
         type="button"
         aria-label="안내 닫기"
-        onClick={dismissGoalNote}
+        onClick={onDismissGoalNote}
         className="ml-auto inline-flex h-11 w-11 items-center justify-center rounded-full text-ink-2 hover:bg-[color-mix(in_srgb,var(--color-ink)_6%,transparent)] lg:h-9 lg:w-9"
       >
         <XIcon width={14} height={14} aria-hidden="true" />
