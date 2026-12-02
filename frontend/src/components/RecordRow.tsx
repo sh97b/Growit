@@ -28,7 +28,7 @@ export function RecordRow({ recordId, to, headLabel, content, tags, nextAction, 
   return (
     <div
       className={[
-        'relative box-border flex h-[120px] flex-none flex-col gap-[3px] overflow-hidden rounded-xl border px-3.5 py-4 text-ink lg:h-[112px] lg:gap-px lg:px-4 lg:py-[14px]',
+        'relative box-border flex h-[120px] flex-none flex-col gap-[3px] overflow-hidden rounded-xl border px-3.5 py-4 text-ink lg:h-[var(--row-h,112px)] lg:justify-center lg:gap-px lg:px-4 lg:py-0',
         selected ? 'border-base bg-surface' : 'border-line bg-white',
       ].join(' ')}
     >

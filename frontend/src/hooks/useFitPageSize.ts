@@ -48,7 +48,7 @@ export function useFitPageSize({
   defaultSize,
   itemHeightPx: measuredItemHeightPx,
   reservePx = 0,
-}: UseFitPageSizeOptions): { containerRef: React.RefObject<HTMLDivElement | null>; pageSize: number; ready: boolean } {
+}: UseFitPageSizeOptions): { containerRef: React.RefObject<HTMLDivElement | null>; pageSize: number; ready: boolean; containerHeight: number } {
   const containerRef = useRef<HTMLDivElement | null>(null)
   const initialSize = Math.min(max, Math.max(min, defaultSize ?? 6))
   const [pageSize, setPageSize] = useState(initialSize)
@@ -56,6 +56,7 @@ export function useFitPageSize({
   // 시도(성공이든 비정상이든)가 끝났는지를 나타낸다.
   const [ready, setReady] = useState(false)
   // 로딩 화면 등으로 목록 요소가 나중에 생기면 그때 다시 관찰을 시작하도록, 현재 요소를 상태로 따라간다.
+  const [containerHeight, setContainerHeight] = useState(0)
   const [element, setElement] = useState<HTMLDivElement | null>(null)
   // eslint-disable-next-line react-hooks/exhaustive-deps -- 요소가 바뀐 때만 상태가 바뀌므로 무한 갱신이 아니다.
   useLayoutEffect(() => {
@@ -74,6 +75,7 @@ export function useFitPageSize({
       const rootFontSizePx = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16
       const itemHeightPx = measuredItemHeightPx && measuredItemHeightPx > 0 ? measuredItemHeightPx : itemHeightRem * rootFontSizePx
       const gapPx = gapRem * rootFontSizePx
+      setContainerHeight(el2.clientHeight)
       const height = el2.clientHeight - reservePx
       if (height <= 0 || itemHeightPx <= 0) {
         // 비정상 측정값: 기본값을 그대로 쓰고, "측정 시도는 끝났다"로 표시해 무한 대기를 막는다.
@@ -101,7 +103,7 @@ export function useFitPageSize({
     }
   }, [element, itemHeightRem, measuredItemHeightPx, columns, gapRem, min, max, debounceMs, reservePx])
 
-  return { containerRef, pageSize, ready }
+  return { containerRef, pageSize, ready, containerHeight }
 }
 
 /**

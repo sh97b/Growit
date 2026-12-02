@@ -72,18 +72,22 @@ export function RecordsPage() {
 
   // 고정 개수 대신 목록 영역의 실제 높이에 맞춰 한 페이지 개수를 계산한다. 기록 줄 높이가 모두 같아서(RecordRow) 잴 필요 없이 고정값을 쓴다.
   // 모바일은 페이지 스크롤을 유지하므로 1열 5개를 그대로 쓴다.
-  const { containerRef, pageSize: fitPageSize } = useFitPageSize({
+  const { containerRef, pageSize: fitPageSize, containerHeight, ready: fitReady } = useFitPageSize({
     itemHeightRem: RECORD_ROW_HEIGHT_WEB_PX / 16,
     itemHeightPx: RECORD_ROW_HEIGHT_WEB_PX,
     gapRem: CARD_GAP_REM,
     // 마지막 줄 아래 여백 최소 12px(페이지 표시는 ListPane 푸터가 따로 차지한다).
     reservePx: 12,
     columns: 1,
-    min: 2,
+    min: 4,
     max: 12,
     defaultSize: 6,
   })
   const pageSize = isDesktop ? fitPageSize : 5
+  // 기본은 4줄이고 화면이 커지면 한 줄씩 늘어난다. 4줄이 112px로는 안 들어가는 낮은 화면에서는 줄 높이를 최소 90px까지 줄여 4줄을 맞춘다.
+  const rootFontPx = typeof document === 'undefined' ? 16 : parseFloat(getComputedStyle(document.documentElement).fontSize) || 16
+  const rowGapPx = CARD_GAP_REM * rootFontPx
+  const rowHeightPx = containerHeight > 0 ? Math.min(RECORD_ROW_HEIGHT_WEB_PX, Math.max(90, Math.floor((containerHeight - 12 - (pageSize - 1) * rowGapPx) / pageSize))) : RECORD_ROW_HEIGHT_WEB_PX
   useStablePageOnResize(page, setPage, pageSize)
   const { data: activeHobbies } = useHobbies(false)
   const { data: allHobbies } = useHobbies(true)
@@ -116,34 +120,41 @@ export function RecordsPage() {
 
   // 다른 화면(변화 탭의 근거 등)에서 기록을 바로 열어 왔을 때, 왼쪽 목록도 그 기록이 있는 페이지로 옮겨 선택된 모습으로 보여 준다.
   // 서버에 순번 조회가 없어서, 그 기록보다 새 기록의 수로 페이지를 짐작하고(같은 날 순서 때문에 모자랄 수 있다) 안 보이면 다음 페이지를 최대 3번 더 본다.
-  const locating = useRef<{ id: number; tries: number } | null>(null)
+  // 한 기록(openId)당 한 번만 한다 — 이미 찾았거나 처리한 기록은 이후 사용자가 페이지를 넘겨도 다시 끌어오지 않는다.
+  const locating = useRef<{ id: number; tries: number; done: boolean } | null>(null)
   const listItemIds = listQuery.data?.items.map((item) => item.id)
   useEffect(() => {
     if (openId == null || !listItemIds || listQuery.isPlaceholderData) return
+    const state = locating.current
+    if (state && state.id === openId && state.done) return
     if (listItemIds.includes(openId)) {
-      locating.current = null
+      // 줄 수 측정 전(기본 6줄)에 보인 것만으로는 끝내지 않는다 — 측정 뒤 줄 수가 바뀌면 다시 확인한다.
+      if (fitReady) locating.current = { id: openId, tries: 0, done: true }
       return
     }
     if (filter.hasActiveFilter || filter.nextState != null) return
-    const state = locating.current
     if (state == null || state.id !== openId) {
-      locating.current = { id: openId, tries: 0 }
+      const mine = { id: openId, tries: 0, done: false }
+      locating.current = mine
       void fetchRecord(openId)
         .then((record) => fetchRecords({ from: addDays(record.recordDate, 1), size: 1 }))
         .then((newer) => {
+          if (locating.current !== mine || mine.done) return
           const estimate = Math.floor(newer.totalCount / pageSize)
           // 짐작한 페이지가 지금 페이지와 같은데도 기록이 없으면 같은 날 순서 때문이므로 다음 페이지로 간다.
           setPage((prev) => (estimate === prev ? prev + 1 : estimate))
         })
         .catch(() => {
-          locating.current = null
+          mine.done = true
         })
     } else if (state.tries < 3) {
       state.tries += 1
       setPage((prev) => prev + 1)
+    } else {
+      state.done = true
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [openId, listQuery.data, listQuery.isPlaceholderData])
+  }, [openId, listQuery.data, listQuery.isPlaceholderData, fitReady])
 
   // Esc로 패널을 닫는다.
   useEffect(() => {
@@ -268,7 +279,7 @@ export function RecordsPage() {
         ) : null}
 
         {!listQuery.isLoading && totalCount > 0 ? (
-          <div className="grid grid-cols-1 content-start gap-2 lg:gap-3">
+          <div className="grid grid-cols-1 content-start gap-2 lg:gap-3" style={{ ['--row-h' as string]: `${rowHeightPx}px` }}>
             {records.map((record) => {
               const tags = record.tags ?? record.analysis?.tags ?? []
               const nextAction = record.analysis?.nextAction
