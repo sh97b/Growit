@@ -40,6 +40,7 @@ import {
 import { useHobbies, useUpdateHobby, type Hobby } from '../hooks/useHobbies'
 import { RoadmapItemBlocks } from '../components/RoadmapItemBlocks'
 import { useDragSort, type KeyboardSortProps } from '../hooks/useDragSort'
+import { useTouchSort } from '../hooks/useTouchSort'
 import { useIsDesktop } from '../hooks/useIsDesktop'
 import { fetchRecords } from '../lib/records'
 import { ApiError } from '../lib/api'
@@ -718,6 +719,16 @@ function RoadmapBody({
   const hobbyId = hobby.id
   const desktop = useIsDesktop()
   const reorderStep = useUpdateStep(hobbyId)
+  // 모바일: 단계를 꾹 눌러 끌어서 순서를 바꾼다(웹은 마우스 드래그·키보드를 쓴다). ⋯ 메뉴의 위로/아래로는 그대로 둔다.
+  const stepTouch = useTouchSort(
+    'steps',
+    roadmap.steps.map((step) => step.id),
+    (id, position) => {
+      onError(null)
+      reorderStep.mutate({ id, patch: { position } }, { onError: (error) => onError(errorMessageOf(error)) })
+    },
+    desktop || readOnly,
+  )
   const [selectedId, setSelectedId] = useState<number | null>(null)
   const [open, setOpen] = useState<Record<number, boolean>>({})
   const [adding, setAdding] = useState(false)
@@ -860,10 +871,11 @@ function RoadmapBody({
           )}
         </div>
       ) : null}
-      <ol className="flex flex-col gap-3">
+      <ol data-sort-group="steps" className="flex flex-col gap-3">
         {roadmap.steps.map((step, index) => (
           <StepCard
             key={step.id}
+            touchProps={stepTouch.touchProps(step.id)}
             variant="accordion"
             step={step}
             number={index + 1}
@@ -1084,7 +1096,9 @@ function StepCard({
   readOnly = false,
   onError,
   onNotice,
+  touchProps,
 }: {
+  touchProps?: Record<string, unknown>
   variant: 'detail' | 'accordion'
   step: RoadmapStep
   number: number
@@ -1215,6 +1229,15 @@ function StepCard({
       </div>
     ) : null
 
+  const { touchProps: itemTouchProps } = useTouchSort(
+    `items-${step.id}`,
+    step.items.map((entry) => entry.id),
+    (id, position) => {
+      onError(null)
+      updateItem.mutate({ id, patch: { position } }, { onError: (error) => onError(errorMessageOf(error)) })
+    },
+    detail || readOnly,
+  )
   const { itemProps: dragItemProps, keyboardProps: dragKeyboardProps, message: dragMessage } = useDragSort(
     step.items.map((entry) => entry.id),
     (id, position) => {
@@ -1226,6 +1249,7 @@ function StepCard({
 
   const list = (
     <ul
+      data-sort-group={`items-${step.id}`}
       className={[
         'flex flex-col',
         detail ? 'scrollbar-thin-fade min-h-0 flex-1 overflow-y-auto overscroll-contain' : '',
@@ -1244,6 +1268,7 @@ function StepCard({
           isFirst={index === 0}
           isLast={index === step.items.length - 1}
           dragProps={dragItemProps(item.id)}
+          touchProps={itemTouchProps(item.id)}
           keyProps={dragKeyboardProps(item.id, item.text)}
           expanded={expandedItemId === item.id}
           onToggleExpand={() => setExpandedItemId((prev) => (prev === item.id ? null : item.id))}
@@ -1303,6 +1328,7 @@ function StepCard({
 
   return (
     <li
+      {...touchProps}
       className={[
         'flex flex-col rounded-2xl border bg-white',
         complete ? COMPLETE_TINT : current ? 'border-[color-mix(in_srgb,var(--color-base)_45%,white)] bg-[color-mix(in_srgb,var(--color-base)_6%,white)]' : 'border-line-2',
@@ -1352,6 +1378,7 @@ function ItemRow({
   isFirst,
   isLast,
   dragProps,
+  touchProps,
   keyProps,
   expanded,
   onToggleExpand,
@@ -1368,6 +1395,8 @@ function ItemRow({
   isLast: boolean
   /** 웹: 끌어 놓기 속성(useDragSort)과 손잡이 버튼의 키보드 속성(스페이스로 집기 → 방향키 → 스페이스로 놓기). */
   dragProps?: Record<string, unknown>
+  /** 모바일: 꾹 눌러 끌기(useTouchSort). */
+  touchProps?: Record<string, unknown>
   keyProps?: KeyboardSortProps
   /** 이 항목 아래로 블록이 펼쳐져 있는지, 누르면 펼치고 접는다. */
   expanded: boolean
@@ -1529,6 +1558,7 @@ function ItemRow({
   return (
     <li
       {...dragProps}
+      {...touchProps}
       className="group border-t border-line first:border-t-0 data-[dragging]:opacity-40 data-[drop=after]:shadow-[0_2px_0_0_var(--color-base)] data-[drop=before]:shadow-[0_-2px_0_0_var(--color-base)]"
     >
       <div className="flex items-center gap-1">
