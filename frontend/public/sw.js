@@ -2,7 +2,7 @@
 // fetch를 가로채거나 캐시를 만들지 않는다 — Vercel 배포 뒤에 낡은 화면이 남는 문제를 피하기 위해서다.
 
 self.addEventListener('push', (event) => {
-  let data = { title: 'Growit', body: '' }
+  let data = { title: '알림', body: '' }
   try {
     if (event.data) {
       data = { ...data, ...event.data.json() }

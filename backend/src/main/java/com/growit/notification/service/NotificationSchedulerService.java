@@ -22,10 +22,8 @@ public class NotificationSchedulerService {
 
 	private static final ZoneId SERVER_ZONE = ZoneId.of("Asia/Seoul");
 	private static final DateTimeFormatter HHMM = DateTimeFormatter.ofPattern("HH:mm");
-	private static final String REMINDER_PAYLOAD =
-			"{\"title\":\"Growit\",\"body\":\"오늘 한 줄 남기고 싶을 때 열어 보세요.\"}";
-	private static final String COACH_ARRIVAL_PAYLOAD =
-			"{\"title\":\"Growit\",\"body\":\"새 회고가 도착했어요.\"}";
+	private static final String REMINDER_PAYLOAD = PushPayloads.DAILY_REMINDER.json();
+	private static final String COACH_ARRIVAL_PAYLOAD = PushPayloads.COACH_ARRIVAL.json();
 
 	private final NotificationSettingsRepository notificationSettingsRepository;
 	private final PushSubscriptionRepository pushSubscriptionRepository;

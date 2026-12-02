@@ -73,7 +73,7 @@ public class PushSubscriptionService {
 		}
 	}
 
-	private static final String TEST_PAYLOAD = "{\"title\":\"Growit\",\"body\":\"Growit 테스트 알림이에요.\"}";
+	private static final String TEST_PAYLOAD = PushPayloads.TEST.json();
 
 	/** 하루 5회 한도를 하나 쓴다. 이미 다 썼으면 429(PUSH_LIMIT_EXCEEDED). */
 	private void consumeTestQuota(Long userId) {
@@ -120,7 +120,7 @@ public class PushSubscriptionService {
 		consumeTestQuota(userId);
 
 		List<PushSubscription> subscriptions = pushSubscriptionRepository.findByUserId(userId);
-		String payload = "{\"title\":\"테스트 알림이에요\",\"body\":\"잘 받고 있어요.\"}";
+		String payload = TEST_PAYLOAD;
 		boolean anyOk = false;
 		boolean anyGone = false;
 		boolean anyInvalid = false;
