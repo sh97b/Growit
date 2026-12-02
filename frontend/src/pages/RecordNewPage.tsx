@@ -69,7 +69,9 @@ export function RecordNewPage() {
     if (hobbiesLoading || recentQuery.isLoading || userLoading) return
     initializedRef.current = true
 
-    const draft = currentUser ? loadRecordDraft(currentUser.id) : null
+    const savedDraft = currentUser ? loadRecordDraft(currentUser.id) : null
+    // 예전 주제 칩이 글 칸에 "러닝: "처럼 이름만 채워 두었던 초안 찌꺼기는 빈 글로 본다(자동 저장돼 남아 있을 수 있다).
+    const draft = savedDraft && /^\S{1,12}:\s*$/.test(savedDraft.content.trim()) ? { ...savedDraft, content: '' } : savedDraft
     const activeIds = new Set(activeHobbies.map((hobby) => hobby.id))
     const recentHobbyId = recentQuery.data?.items[0]?.hobbyId ?? null
 
