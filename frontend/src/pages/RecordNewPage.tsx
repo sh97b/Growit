@@ -51,6 +51,7 @@ export function RecordNewPage() {
   const [customDate, setCustomDate] = useState(todayLocalDate())
   const [minutes, setMinutes] = useState<number | null>(null)
   const [difficulty, setDifficulty] = useState('')
+  const [improvement, setImprovement] = useState('')
   const [feeling, setFeeling] = useState<Feeling | null>(null)
   const [customFeelingId, setCustomFeelingId] = useState<number | null>(null)
   const [draftRestored, setDraftRestored] = useState(false)
@@ -87,10 +88,11 @@ export function RecordNewPage() {
       setContent(draft.content)
       setMinutes(draft.minutes)
       setDifficulty(draft.difficulty)
+      setImprovement(draft.improvement ?? '')
       setFeeling(draft.feeling)
       if (!isRecordDraftEmpty(draft)) {
         setDraftRestored(true)
-        setMoreOpen(draft.minutes != null || draft.difficulty !== '' || draft.feeling != null)
+        setMoreOpen(draft.minutes != null || draft.difficulty !== '' || (draft.improvement ?? '') !== '' || draft.feeling != null)
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -98,7 +100,7 @@ export function RecordNewPage() {
 
   useEffect(() => {
     if (!initializedRef.current || !currentUser) return
-    const draft: RecordDraft = { hobbyId, content, minutes, difficulty, feeling }
+    const draft: RecordDraft = { hobbyId, content, minutes, difficulty, improvement, feeling }
     const timer = setTimeout(() => {
       if (isRecordDraftEmpty(draft)) {
         clearRecordDraft(currentUser.id)
@@ -107,7 +109,7 @@ export function RecordNewPage() {
       }
     }, DRAFT_SAVE_DELAY_MS)
     return () => clearTimeout(timer)
-  }, [hobbyId, content, minutes, difficulty, feeling, currentUser])
+  }, [hobbyId, content, minutes, difficulty, improvement, feeling, currentUser])
 
   if (userLoading || hobbiesLoading || recentQuery.isLoading) {
     return <Loading />
@@ -161,6 +163,7 @@ export function RecordNewPage() {
         content: trimmedContent,
         minutes: minutes ?? undefined,
         difficulty: difficulty.trim() || undefined,
+        improvement: improvement.trim() || null,
         feeling: feeling ?? undefined,
         customFeelingId: customFeelingId ?? undefined,
       })
@@ -186,6 +189,7 @@ export function RecordNewPage() {
             content: trimmedContent,
             minutes: minutes ?? undefined,
             difficulty: difficulty.trim() || undefined,
+            improvement: improvement.trim() || null,
             feeling: feeling ?? undefined,
             customFeelingId: customFeelingId ?? undefined,
           },
@@ -284,6 +288,8 @@ export function RecordNewPage() {
         onToggleMinutes={toggleMinutes}
         onMinutesInput={handleMinutesInput}
         difficulty={difficulty}
+        improvement={improvement}
+        onImprovementChange={setImprovement}
         onDifficultyChange={setDifficulty}
         feeling={feeling}
         onToggleFeeling={toggleFeeling}

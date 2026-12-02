@@ -66,6 +66,10 @@ export type RecordDetail = {
   content: string
   minutes: number | null
   difficulty: string | null
+  /** 나아진 점(두 칸으로 쓴 기록만 값이 있다). 예전 응답에는 없다. */
+  improvement?: string | null
+  /** true면 difficulty=막힌 점·improvement=나아진 점, false(옛 기록)면 difficulty가 예전 한 칸 메모. 예전 응답에는 없다(옛 기록으로 본다). */
+  notesSplit?: boolean
   feeling: Feeling | null
   /** 직접 추가한 감정을 쓴 기록만 값이 있다(감정 목록에서 지워도 남는다). */
   feelingLabel?: string | null
@@ -89,6 +93,10 @@ export type RecordSummary = {
   content: string
   minutes: number | null
   difficulty: string | null
+  /** 나아진 점(두 칸으로 쓴 기록만 값이 있다). 예전 응답에는 없다. */
+  improvement?: string | null
+  /** true면 difficulty=막힌 점·improvement=나아진 점, false(옛 기록)면 difficulty가 예전 한 칸 메모. 예전 응답에는 없다(옛 기록으로 본다). */
+  notesSplit?: boolean
   feeling: Feeling | null
   /** 직접 추가한 감정을 쓴 기록만 값이 있다(감정 목록에서 지워도 남는다). */
   feelingLabel?: string | null
@@ -136,6 +144,8 @@ export type RecordCreatePayload = {
   content: string
   minutes?: number
   difficulty?: string
+  /** 나아진 점. 새 화면은 항상 이 키를 보낸다(비면 null). 키가 없는 옛 형식(오프라인 대기열 등)은 서버가 옛 한 칸 요청으로 처리한다. */
+  improvement?: string | null
   feeling?: Feeling
   /** 직접 추가한 감정의 id(feeling과 함께 보내지 않는다). */
   customFeelingId?: number
@@ -154,6 +164,8 @@ export type RecordUpdatePayload = {
   content?: string
   minutes?: number | null
   difficulty?: string | null
+  /** 나아진 점. 키가 있으면 두 칸 모드가 된다(안 보내면 그대로). */
+  improvement?: string | null
   feeling?: Feeling | null
   /** 안 보내면 유지, null이면 비움, 값이 있으면 그 감정으로 바꾼다. */
   customFeelingId?: number | null

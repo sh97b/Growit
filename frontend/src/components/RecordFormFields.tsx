@@ -1,3 +1,4 @@
+import { Button } from './Button'
 import { useRef, type ReactNode } from 'react'
 import { Field } from './Field'
 import { HobbyChipRow } from './HobbyChipRow'
@@ -33,6 +34,9 @@ export function RecordFormFields({
   onMinutesInput,
   difficulty,
   onDifficultyChange,
+  improvement,
+  onImprovementChange,
+  legacyNote,
   feeling,
   onToggleFeeling,
   customFeelingId,
@@ -58,8 +62,14 @@ export function RecordFormFields({
   minutes: number | null
   onToggleMinutes: (preset: number) => void
   onMinutesInput: (value: string) => void
+  /** 막힌 점. */
   difficulty: string
   onDifficultyChange: (value: string) => void
+  /** 나아진 점. */
+  improvement: string
+  onImprovementChange: (value: string) => void
+  /** 옛 한 칸 메모가 남은 기록(수정 화면): 두 입력 위에 보여 주고 어느 칸으로 옮길지 고르게 한다. */
+  legacyNote?: { text: string; onMoveToDifficulty: () => void; onMoveToImprovement: () => void } | null
   feeling: Feeling | null
   onToggleFeeling: (value: Feeling) => void
   customFeelingId: number | null
@@ -201,14 +211,39 @@ export function RecordFormFields({
             />
           </div>
 
-          <Field label="막힌 점이나 나아진 점" htmlFor="difficulty">
-            <Input
-              id="difficulty"
-              value={difficulty}
-              onChange={(event) => onDifficultyChange(event.target.value)}
-              placeholder="있다면 한 줄로"
-            />
-          </Field>
+          {legacyNote ? (
+            <div className="flex flex-col gap-2 rounded-xl bg-surface p-3">
+              <p className="t-cap font-medium text-ink-2">이전에 쓴 메모예요</p>
+              <p className="t-body whitespace-pre-wrap text-ink">{legacyNote.text}</p>
+              <div className="flex flex-wrap gap-2">
+                <Button type="button" size="sm" variant="secondary" onClick={legacyNote.onMoveToDifficulty}>
+                  막힌 점으로 옮기기
+                </Button>
+                <Button type="button" size="sm" variant="secondary" onClick={legacyNote.onMoveToImprovement}>
+                  나아진 점으로 옮기기
+                </Button>
+              </div>
+            </div>
+          ) : null}
+
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            <Field label="막힌 점" htmlFor="difficulty">
+              <Input
+                id="difficulty"
+                value={difficulty}
+                onChange={(event) => onDifficultyChange(event.target.value)}
+                placeholder="예: 새끼손가락이 늦게 올라가요"
+              />
+            </Field>
+            <Field label="나아진 점" htmlFor="improvement">
+              <Input
+                id="improvement"
+                value={improvement}
+                onChange={(event) => onImprovementChange(event.target.value)}
+                placeholder="예: 속도 60에서 끊기지 않았어요"
+              />
+            </Field>
+          </div>
 
           <div className="flex flex-col gap-2">
             <span className="t-sub font-medium">감정</span>

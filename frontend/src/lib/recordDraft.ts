@@ -4,7 +4,10 @@ export type RecordDraft = {
   hobbyId: number | null
   content: string
   minutes: number | null
+  /** 막힌 점. */
   difficulty: string
+  /** 나아진 점. 예전에 저장된 초안에는 없다. */
+  improvement?: string
   feeling: Feeling | null
 }
 
@@ -43,6 +46,7 @@ export function isRecordDraftEmpty(draft: Omit<RecordDraft, 'hobbyId'>): boolean
     draft.content.trim() === '' &&
     draft.minutes == null &&
     draft.difficulty.trim() === '' &&
+    (draft.improvement ?? '').trim() === '' &&
     draft.feeling == null
   )
 }

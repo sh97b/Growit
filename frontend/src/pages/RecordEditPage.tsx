@@ -48,7 +48,11 @@ function RecordEditForm({ record, activeHobbies }: { record: RecordDetail; activ
   const [dateMode, setDateMode] = useState<DateMode>('custom')
   const [customDate, setCustomDate] = useState(record.recordDate)
   const [minutes, setMinutes] = useState<number | null>(record.minutes)
-  const [difficulty, setDifficulty] = useState(record.difficulty ?? '')
+  // 옛 기록(notesSplit=false)의 difficulty는 예전 한 칸 메모다. 두 입력은 비워 두고 메모는 안내 박스로 보여 준다.
+  const legacyMemo = !record.notesSplit && (record.difficulty ?? '').trim() !== '' ? (record.difficulty as string) : null
+  const [legacyOpen, setLegacyOpen] = useState(legacyMemo != null)
+  const [difficulty, setDifficulty] = useState(record.notesSplit ? (record.difficulty ?? '') : '')
+  const [improvement, setImprovement] = useState(record.improvement ?? '')
   const [feeling, setFeeling] = useState<Feeling | null>(record.feeling)
   // 직접 추가한 감정: 기록에는 이름이 복사돼 있어서, 지금 목록에 같은 이름이 있으면 그 칩을 선택한 것으로 보여 준다.
   // undefined는 아직 건드리지 않았다는 뜻이라 저장할 때 바꾸지 않는다.
@@ -74,7 +78,18 @@ function RecordEditForm({ record, activeHobbies }: { record: RecordDetail; activ
   if (trimmedContent !== record.content) changes.content = trimmedContent
   if (minutes !== record.minutes) changes.minutes = minutes
   const trimmedDifficulty = difficulty.trim() || null
-  if (trimmedDifficulty !== (record.difficulty ?? null)) changes.difficulty = trimmedDifficulty
+  const trimmedImprovement = improvement.trim() || null
+  if (record.notesSplit) {
+    if (trimmedDifficulty !== (record.difficulty ?? null)) changes.difficulty = trimmedDifficulty
+    if (trimmedImprovement !== (record.improvement ?? null)) changes.improvement = trimmedImprovement
+  } else {
+    // 옛 기록: 메모를 옮기거나 두 칸에 새로 쓴 경우에만 두 칸 모드로 바꾼다. 그대로 저장하면 옛 메모와 notes_split이 그대로 남는다.
+    const moved = legacyMemo != null && !legacyOpen
+    if (moved || trimmedDifficulty != null || trimmedImprovement != null) {
+      changes.difficulty = trimmedDifficulty
+      changes.improvement = trimmedImprovement
+    }
+  }
   if (feeling !== record.feeling) changes.feeling = feeling
   if (customChoice !== undefined && customChoice !== initialCustomFeelingId) changes.customFeelingId = customChoice
   const hasChanges = Object.keys(changes).length > 0
@@ -146,6 +161,23 @@ function RecordEditForm({ record, activeHobbies }: { record: RecordDetail; activ
         onMinutesInput={handleMinutesInput}
         difficulty={difficulty}
         onDifficultyChange={setDifficulty}
+        improvement={improvement}
+        onImprovementChange={setImprovement}
+        legacyNote={
+          legacyMemo != null && legacyOpen
+            ? {
+                text: legacyMemo,
+                onMoveToDifficulty: () => {
+                  setDifficulty((prev) => (prev.trim() ? `${prev.trim()} ${legacyMemo}` : legacyMemo))
+                  setLegacyOpen(false)
+                },
+                onMoveToImprovement: () => {
+                  setImprovement((prev) => (prev.trim() ? `${prev.trim()} ${legacyMemo}` : legacyMemo))
+                  setLegacyOpen(false)
+                },
+              }
+            : null
+        }
         feeling={feeling}
         onToggleFeeling={toggleFeeling}
         customFeelingId={customFeelingId}
