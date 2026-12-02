@@ -41,6 +41,14 @@ public class ActivityRecord {
 	@Column(columnDefinition = "TEXT")
 	private String difficulty;
 
+	/** 나아진 점. notesSplit=false인 옛 기록은 항상 null이다. */
+	@Column(columnDefinition = "TEXT")
+	private String improvement;
+
+	/** true면 difficulty는 "막힌 점"·improvement는 "나아진 점"이고, false(옛 기록)면 difficulty가 예전 한 칸 메모("막힌 점이나 나아진 점")다. */
+	@Column(name = "notes_split", nullable = false, columnDefinition = "BOOLEAN")
+	private boolean notesSplit;
+
 	@Enumerated(EnumType.STRING)
 	@Column(length = 20)
 	private Feeling feeling;
@@ -143,6 +151,22 @@ public class ActivityRecord {
 
 	public void setDifficulty(String difficulty) {
 		this.difficulty = difficulty;
+	}
+
+	public String getImprovement() {
+		return improvement;
+	}
+
+	public void setImprovement(String improvement) {
+		this.improvement = improvement;
+	}
+
+	public boolean isNotesSplit() {
+		return notesSplit;
+	}
+
+	public void setNotesSplit(boolean notesSplit) {
+		this.notesSplit = notesSplit;
 	}
 
 	public Feeling getFeeling() {
