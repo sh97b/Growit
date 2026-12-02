@@ -3,7 +3,7 @@ import { isGrowthPath, isReviewPath, isRoadmapPath } from './nav-items'
 import { GrowthIcon, HomeIcon, ListIcon, RoadmapIcon, SettingsIcon } from './icons'
 
 /**
- * S1 C-2단계: 탭 3개(홈/돌아보기/설정)로 바꿨고, 이후 로드맵과 성장을 넣어 5개(홈/로드맵/돌아보기/성장/설정)다 — 가운데의 큰 "기록하기" 알약은 삭제하고
+ * S1 C-2단계: 탭 3개(홈/돌아보기/설정)로 바꿨고, 이후 로드맵과 성장을 넣어 5개(홈/돌아보기/로드맵/성장/설정)다 — 가운데의 큰 "기록하기" 알약은 삭제하고
  * 그 자리의 기록 만들기는 모든 화면에 뜨는 FAB(RecordFab)가 대신한다. 설정 탭은 하위 설정
  * 화면(/settings/*)에서도 강조된다.
  */
@@ -38,22 +38,6 @@ export function TabBar() {
       </Link>
 
       <Link
-        to="/roadmap"
-        aria-current={roadmapActive ? 'page' : undefined}
-        className="tab-link flex flex-col items-center justify-center gap-0.5 text-caption-min font-medium text-ink no-underline"
-      >
-        <span
-          className={[
-            'flex h-7 w-12 items-center justify-center rounded-full',
-            roadmapActive ? 'bg-[color-mix(in_srgb,var(--color-base)_16%,white)]' : '',
-          ].join(' ')}
-        >
-          <RoadmapIcon width={22} height={22} />
-        </span>
-        <span className={roadmapActive ? 'font-semibold' : ''}>로드맵</span>
-      </Link>
-
-      <Link
         to="/records"
         aria-current={reviewActive ? 'page' : undefined}
         className="tab-link flex flex-col items-center justify-center gap-0.5 text-caption-min font-medium text-ink no-underline"
@@ -67,6 +51,22 @@ export function TabBar() {
           <ListIcon width={22} height={22} />
         </span>
         <span className={reviewActive ? 'font-semibold' : ''}>돌아보기</span>
+      </Link>
+
+      <Link
+        to="/roadmap"
+        aria-current={roadmapActive ? 'page' : undefined}
+        className="tab-link flex flex-col items-center justify-center gap-0.5 text-caption-min font-medium text-ink no-underline"
+      >
+        <span
+          className={[
+            'flex h-7 w-12 items-center justify-center rounded-full',
+            roadmapActive ? 'bg-[color-mix(in_srgb,var(--color-base)_16%,white)]' : '',
+          ].join(' ')}
+        >
+          <RoadmapIcon width={22} height={22} />
+        </span>
+        <span className={roadmapActive ? 'font-semibold' : ''}>로드맵</span>
       </Link>
 
       <Link

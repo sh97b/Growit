@@ -27,18 +27,18 @@ export function Header() {
             <span>홈</span>
           </Link>
           <Link
-            to="/roadmap"
-            aria-current={roadmapActive ? 'page' : undefined}
-            className="hd-link"
-          >
-            <span>로드맵</span>
-          </Link>
-          <Link
             to="/records"
             aria-current={reviewActive ? 'page' : undefined}
             className="hd-link"
           >
             <span>돌아보기</span>
+          </Link>
+          <Link
+            to="/roadmap"
+            aria-current={roadmapActive ? 'page' : undefined}
+            className="hd-link"
+          >
+            <span>로드맵</span>
           </Link>
           <Link
             to="/growth"
