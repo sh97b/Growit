@@ -1,4 +1,5 @@
 import { apiRequest } from './api'
+import { isIosDevice, readPermission, type DeviceStatus, type TestResult } from './pushStatus'
 
 export type NotificationSettings = {
   enabled: boolean
@@ -19,8 +20,30 @@ export function fetchPushPublicKey() {
   return apiRequest<{ enabled: boolean; publicKey: string }>('/api/push/public-key')
 }
 
+/** 내 구독 전체로 테스트 알림 1건을 보내고 결과(상태·성공·실패·정리한 기기 수)를 받는다. */
 export function sendTestPush() {
-  return apiRequest<void>('/api/push/test', { method: 'POST' })
+  return apiRequest<TestResult>('/api/notifications/test', { method: 'POST' })
+}
+
+/** 이 기기의 알림 권한·구독·설치 상태를 읽는다. 값 해석은 pushStatus.ts에서 한다. */
+export async function readDeviceStatus(): Promise<DeviceStatus> {
+  const permission = readPermission({
+    hasNotification: 'Notification' in window,
+    hasServiceWorker: 'serviceWorker' in navigator,
+    hasPushManager: 'PushManager' in window,
+    permission: 'Notification' in window ? Notification.permission : undefined,
+  })
+  let subscribed = false
+  if (permission !== 'unsupported') {
+    try {
+      const registration = await navigator.serviceWorker.ready
+      subscribed = (await registration.pushManager.getSubscription()) != null
+    } catch {
+      subscribed = false
+    }
+  }
+  const standalone = window.matchMedia?.('(display-mode: standalone)').matches || (navigator as unknown as { standalone?: boolean }).standalone === true
+  return { permission, subscribed, ios: isIosDevice(navigator.userAgent, navigator.platform, navigator.maxTouchPoints), standalone }
 }
 
 export function isPushSupported(): boolean {
@@ -39,7 +62,7 @@ function urlBase64ToUint8Array(base64Url: string): Uint8Array {
 }
 
 /** 반드시 사용자 클릭 핸들러 안에서 호출한다(권한 요청이 사용자 동작 없이 뜨면 대부분 브라우저가 막는다). */
-export async function enablePush(): Promise<'granted' | 'denied' | 'unsupported'> {
+export async function enablePush(): Promise<'granted' | 'denied' | 'unsupported' | 'server-off'> {
   if (!isPushSupported()) {
     return 'unsupported'
   }
@@ -50,7 +73,7 @@ export async function enablePush(): Promise<'granted' | 'denied' | 'unsupported'
 
   const { enabled, publicKey } = await fetchPushPublicKey()
   if (!enabled) {
-    return 'unsupported'
+    return 'server-off'
   }
 
   const registration = await navigator.serviceWorker.ready

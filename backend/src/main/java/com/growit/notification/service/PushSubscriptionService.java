@@ -4,6 +4,7 @@ import com.growit.common.exception.ApiException;
 import com.growit.common.exception.ErrorCode;
 import com.growit.notification.dto.PushPublicKeyResponse;
 import com.growit.notification.dto.PushSubscribeRequest;
+import com.growit.notification.dto.PushTestResponse;
 import com.growit.notification.entity.PushSubscription;
 import com.growit.notification.repository.PushSubscriptionRepository;
 import java.time.LocalDate;
@@ -72,12 +73,10 @@ public class PushSubscriptionService {
 		}
 	}
 
-	/** 하루 5회까지만, 내 기기 전체로 보낸다. 서버가 꺼져 있으면(VAPID 키 없음) AI_FAILED와 같은 결로 조용히 안내. */
-	@Transactional
-	public void sendTest(Long userId) {
-		if (!pushSenderService.isEnabled()) {
-			throw new ApiException(ErrorCode.PUSH_DISABLED, "지금은 알림을 보낼 수 없어요.");
-		}
+	private static final String TEST_PAYLOAD = "{\"title\":\"Growit\",\"body\":\"Growit 테스트 알림이에요.\"}";
+
+	/** 하루 5회 한도를 하나 쓴다. 이미 다 썼으면 429(PUSH_LIMIT_EXCEEDED). */
+	private void consumeTestQuota(Long userId) {
 		synchronized (testLimitLock) {
 			LocalDate today = LocalDate.now();
 			if (!today.equals(testLimitDay)) {
@@ -90,6 +89,35 @@ public class PushSubscriptionService {
 			}
 			testSentToday.put(userId, sent + 1);
 		}
+	}
+
+	/**
+	 * 설정 화면의 "테스트 알림 보내기": 내 구독 전체에 1건씩 바로 보내고 사람이 읽을 수 있는 결과를 돌려준다.
+	 * 키가 없거나 구독이 없으면 한도를 쓰지 않고 그 상태만 알려 준다.
+	 */
+	@Transactional
+	public PushTestResponse sendTestDetailed(Long userId) {
+		if (!pushSenderService.isEnabled()) {
+			return new PushTestResponse("NOT_CONFIGURED", 0, 0, 0);
+		}
+		List<PushSubscription> subscriptions = pushSubscriptionRepository.findByUserId(userId);
+		if (subscriptions.isEmpty()) {
+			return new PushTestResponse("NO_SUBSCRIPTION", 0, 0, 0);
+		}
+		consumeTestQuota(userId);
+		PushSenderService.Delivery delivery = pushSenderService.deliver(userId, subscriptions, TEST_PAYLOAD,
+				pushSubscriptionRepository::deleteByEndpoint);
+		String status = delivery.sent() == 0 ? "FAILED" : delivery.failed() > 0 ? "PARTIAL" : "SENT";
+		return new PushTestResponse(status, delivery.sent(), delivery.failed(), delivery.removed());
+	}
+
+	/** 하루 5회까지만, 내 기기 전체로 보낸다. 서버가 꺼져 있으면(VAPID 키 없음) AI_FAILED와 같은 결로 조용히 안내. */
+	@Transactional
+	public void sendTest(Long userId) {
+		if (!pushSenderService.isEnabled()) {
+			throw new ApiException(ErrorCode.PUSH_DISABLED, "지금은 알림을 보낼 수 없어요.");
+		}
+		consumeTestQuota(userId);
 
 		List<PushSubscription> subscriptions = pushSubscriptionRepository.findByUserId(userId);
 		String payload = "{\"title\":\"테스트 알림이에요\",\"body\":\"잘 받고 있어요.\"}";

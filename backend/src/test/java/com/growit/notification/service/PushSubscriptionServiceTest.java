@@ -8,6 +8,10 @@ import com.growit.common.exception.ErrorCode;
 import com.growit.notification.config.WebPushProperties;
 import com.growit.notification.dto.PushSubscribeRequest;
 import com.growit.notification.repository.PushSubscriptionRepository;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.spy;
+
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
@@ -112,5 +116,83 @@ class PushSubscriptionServiceTest {
 	void sendTest_pushDisabled_throwsPushDisabled() {
 		assertThatThrownBy(() -> service(false).sendTest(1L))
 				.isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.getCode()).isEqualTo(ErrorCode.PUSH_DISABLED));
+	}
+
+	private PushSenderService fakeSender(boolean enabled, PushSendResult... results) {
+		WebPushProperties properties = new WebPushProperties();
+		if (enabled) {
+			properties.setPublicKey("pub");
+			properties.setPrivateKey("priv");
+			properties.setSubject("mailto:test@example.com");
+		}
+		PushSenderService sender = spy(new PushSenderService(properties));
+		if (results.length == 1) {
+			doReturn(results[0]).when(sender).send(any(), any());
+		} else if (results.length > 1) {
+			var stub = org.mockito.Mockito.doReturn(results[0]);
+			for (int index = 1; index < results.length - 1; index++) {
+				stub = stub.doReturn(results[index]);
+			}
+			stub.doReturn(results[results.length - 1]).when(sender).send(any(), any());
+		}
+		return sender;
+	}
+
+	private void subscribeTwo(PushSubscriptionService service, long userId) {
+		service.subscribe(userId, new PushSubscribeRequest("https://push.example.com/a", new PushSubscribeRequest.Keys(P256DH_A, AUTH)));
+		service.subscribe(userId, new PushSubscribeRequest("https://push.example.com/b", new PushSubscribeRequest.Keys(P256DH_B, AUTH)));
+	}
+
+	@Test
+	void sendTestDetailed_noSubscription_reportsNoSubscription() {
+		var service = new PushSubscriptionService(pushSubscriptionRepository, fakeSender(true, PushSendResult.OK));
+
+		var response = service.sendTestDetailed(1L);
+
+		assertThat(response.status()).isEqualTo("NO_SUBSCRIPTION");
+	}
+
+	@Test
+	void sendTestDetailed_noVapidKeys_reportsNotConfigured() {
+		var service = new PushSubscriptionService(pushSubscriptionRepository, fakeSender(false));
+		service.subscribe(1L, new PushSubscribeRequest("https://push.example.com/a", new PushSubscribeRequest.Keys(P256DH_A, AUTH)));
+
+		assertThat(service.sendTestDetailed(1L).status()).isEqualTo("NOT_CONFIGURED");
+	}
+
+	@Test
+	void sendTestDetailed_allSucceed_reportsSentCount() {
+		var service = new PushSubscriptionService(pushSubscriptionRepository, fakeSender(true, PushSendResult.OK));
+		subscribeTwo(service, 1L);
+
+		var response = service.sendTestDetailed(1L);
+
+		assertThat(response.status()).isEqualTo("SENT");
+		assertThat(response.sent()).isEqualTo(2);
+		assertThat(response.failed()).isZero();
+	}
+
+	@Test
+	void sendTestDetailed_oneGone_removesSubscriptionAndReportsPartial() {
+		var service = new PushSubscriptionService(pushSubscriptionRepository, fakeSender(true, PushSendResult.OK, PushSendResult.GONE));
+		subscribeTwo(service, 1L);
+
+		var response = service.sendTestDetailed(1L);
+
+		assertThat(response.status()).isEqualTo("PARTIAL");
+		assertThat(response.removed()).isEqualTo(1);
+		assertThat(pushSubscriptionRepository.findByUserId(1L)).hasSize(1);
+	}
+
+	@Test
+	void sendTestDetailed_sixthCallInADay_throwsLimitExceeded() {
+		var service = new PushSubscriptionService(pushSubscriptionRepository, fakeSender(true, PushSendResult.OK));
+		subscribeTwo(service, 7L);
+		for (int count = 0; count < 5; count++) {
+			service.sendTestDetailed(7L);
+		}
+
+		assertThatThrownBy(() -> service.sendTestDetailed(7L))
+				.isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.getCode()).isEqualTo(ErrorCode.PUSH_LIMIT_EXCEEDED));
 	}
 }

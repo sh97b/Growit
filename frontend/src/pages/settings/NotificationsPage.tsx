@@ -5,11 +5,13 @@ import { SettingsPage, SettingsRow } from '../../components/PageLayout'
 import { Switch } from '../../components/Switch'
 import { InfoIcon } from '../../components/icons'
 import { ApiError } from '../../lib/api'
+import { IOS_INSTALL_NOTICE, describeTestResult, needsInstall, statusLine } from '../../lib/pushStatus'
 import { pickClass } from '../../lib/recordForm'
 import {
   disablePush,
   enablePush,
   fetchNotificationSettings,
+  readDeviceStatus,
   sendTestPush,
   updateNotificationSettings,
   type NotificationSettings,
@@ -24,33 +26,50 @@ const PRESETS: { label: string; time: string }[] = [
 
 const WEEKDAY_LABELS = ['월', '화', '수', '목', '금', '토', '일']
 
-function isIosSafari(): boolean {
-  const ua = navigator.userAgent
-  return /iP(hone|ad|od)/.test(ua) && /Safari/.test(ua) && !/CriOS|FxiOS/.test(ua)
-}
+/** 기기 상태 한 줄과 "테스트 알림 보내기". 알림이 켜져 있든 아니든 같은 자리에서 진단할 수 있다. */
+function PushDiagnostics() {
+  const queryClient = useQueryClient()
+  const deviceQuery = useQuery({ queryKey: ['push', 'device'], queryFn: readDeviceStatus })
+  const [message, setMessage] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const status = deviceQuery.data
 
-function isStandalone(): boolean {
-  return window.matchMedia?.('(display-mode: standalone)').matches || (navigator as unknown as { standalone?: boolean }).standalone === true
-}
-
-/** 구독이 만료·해지됐거나(GONE) 형식이 깨졌을 때(INVALID) — 둘 다 기기 쪽에서 다시 켜야 한다. */
-function pushErrorMessage(error: unknown): { message: string; needsReconnect: boolean } {
-  if (error instanceof ApiError) {
-    if (error.code === 'PUSH_SUBSCRIPTION_GONE' || error.code === 'PUSH_SUBSCRIPTION_INVALID') {
-      return { message: '알림 연결이 끊어졌어요. 알림을 껐다 다시 켜 주세요.', needsReconnect: true }
+  async function handleTest() {
+    setMessage(null)
+    setBusy(true)
+    try {
+      setMessage(describeTestResult(await sendTestPush()))
+    } catch (error) {
+      setMessage(error instanceof ApiError ? error.message : '지금은 보낼 수 없어요.')
+    } finally {
+      setBusy(false)
+      // 만료된 기기가 정리됐을 수 있어 이 기기의 구독 상태를 다시 읽는다.
+      await queryClient.invalidateQueries({ queryKey: ['push', 'device'] })
     }
-    // PUSH_SEND_FAILED, PUSH_DISABLED, INTERNAL_ERROR 등은 서버 message를 그대로 보여준다.
-    return { message: error.message, needsReconnect: false }
   }
-  return { message: '지금은 보낼 수 없어요.', needsReconnect: false }
+
+  return (
+    <section aria-label="알림 진단" className="ui-card flex flex-col gap-2 lg:max-w-xl">
+      <h2 className="t-section">이 기기 알림 상태</h2>
+      {status ? <p className="t-sub text-ink-2">{statusLine(status)}</p> : <p className="t-sub text-ink-2">상태를 확인하고 있어요</p>}
+      {status && needsInstall(status.ios, status.standalone) ? <Note variant="calm">{IOS_INSTALL_NOTICE}</Note> : null}
+      {status?.permission === 'denied' ? <Note variant="sand">브라우저 알림 권한이 꺼져 있어요. 브라우저 설정에서 이 사이트의 알림을 허용해 주세요.</Note> : null}
+      <div className="flex flex-wrap items-center gap-3">
+        <button type="button" onClick={handleTest} disabled={busy} className="ui-btn ui-btn--secondary">
+          {busy ? '보내는 중이에요' : '테스트 알림 보내기'}
+        </button>
+      </div>
+      <div role="status" aria-live="polite">
+        {message ? <p className="t-sub text-ink">{message}</p> : null}
+      </div>
+    </section>
+  )
 }
 
 export function NotificationsPage() {
   const queryClient = useQueryClient()
   const [advancedOpen, setAdvancedOpen] = useState(false)
-  const [permissionState, setPermissionState] = useState<'idle' | 'denied' | 'unsupported'>('idle')
-  const [testMessage, setTestMessage] = useState<string | null>(null)
-  const [needsReconnect, setNeedsReconnect] = useState(false)
+  const [permissionState, setPermissionState] = useState<'idle' | 'denied' | 'unsupported' | 'server-off'>('idle')
 
   const settingsQuery = useQuery({ queryKey: ['notifications', 'settings'], queryFn: fetchNotificationSettings })
 
@@ -74,45 +93,16 @@ export function NotificationsPage() {
     const result = await enablePush()
     if (result === 'granted') {
       save({ enabled: true })
-    } else if (result === 'denied') {
-      setPermissionState('denied')
     } else {
-      setPermissionState('unsupported')
+      setPermissionState(result)
     }
+    await queryClient.invalidateQueries({ queryKey: ['push', 'device'] })
   }
 
   async function handleDisableAll() {
     await disablePush()
     save({ enabled: false })
-  }
-
-  async function handleTest() {
-    setTestMessage(null)
-    try {
-      await sendTestPush()
-      setTestMessage('테스트 알림을 보냈어요.')
-    } catch (error) {
-      const { message, needsReconnect: reconnect } = pushErrorMessage(error)
-      setTestMessage(message)
-      if (reconnect) {
-        setNeedsReconnect(true)
-        await disablePush().catch(() => {
-          // 브라우저 쪽 구독 해제가 실패해도(이미 끊어졌을 수 있음) 재연결 흐름은 그대로 보여준다
-        })
-      }
-    }
-  }
-
-  async function handleReconnect() {
-    setTestMessage(null)
-    const result = await enablePush()
-    if (result === 'granted') {
-      setNeedsReconnect(false)
-    } else if (result === 'denied') {
-      setPermissionState('denied')
-    } else {
-      setPermissionState('unsupported')
-    }
+    await queryClient.invalidateQueries({ queryKey: ['push', 'device'] })
   }
 
   function toggleDay(index: number) {
@@ -134,12 +124,8 @@ export function NotificationsPage() {
           {permissionState === 'denied' ? (
             <Note variant="sand">브라우저 알림 권한이 꺼져 있어요. 브라우저 설정에서 이 사이트의 알림을 허용해 주세요.</Note>
           ) : null}
-          {permissionState === 'unsupported' && isIosSafari() && !isStandalone() ? (
-            <Note variant="calm">아이폰에서는 홈 화면에 추가한 뒤에만 알림을 받을 수 있어요(공유 → 홈 화면에 추가).</Note>
-          ) : null}
-          {permissionState === 'unsupported' && !(isIosSafari() && !isStandalone()) ? (
-            <Note variant="calm">이 브라우저에서는 알림을 지원하지 않아요.</Note>
-          ) : null}
+          {permissionState === 'server-off' ? <Note variant="calm">서버 알림 설정이 아직 없어요.</Note> : null}
+          {permissionState === 'unsupported' ? <Note variant="calm">이 브라우저에서는 알림을 켤 수 없어요. iPhone은 홈 화면에 추가한 앱에서 열어 주세요.</Note> : null}
 
           <button
             type="button"
@@ -148,6 +134,7 @@ export function NotificationsPage() {
           >
             알림 받기
           </button>
+          <PushDiagnostics />
         </div>
       </SettingsPage>
     )
@@ -236,36 +223,13 @@ export function NotificationsPage() {
         </div>
       ) : null}
 
-      {isIosSafari() && !isStandalone() ? (
-        <Note variant="calm">아이폰은 홈 화면에 추가한 앱에서만 알림이 와요(공유 → 홈 화면에 추가).</Note>
-      ) : null}
+      <PushDiagnostics />
 
       <div className="flex flex-wrap items-center gap-3 border-t border-line pt-4">
-        {needsReconnect ? (
-          <button
-            type="button"
-            onClick={handleReconnect}
-            className="inline-flex min-h-11 items-center rounded-lg bg-base px-4 t-sub font-medium text-white"
-          >
-            알림 다시 켜기
-          </button>
-        ) : (
-          <button
-            type="button"
-            onClick={handleTest}
-            className="inline-flex min-h-11 items-center rounded-lg border border-line-2 bg-white px-4 t-sub font-medium text-ink"
-          >
-            테스트 알림 보내기
-          </button>
-        )}
         <button type="button" onClick={handleDisableAll} className="inline-flex min-h-11 items-center t-sub font-medium text-base-ink no-underline rounded-full px-2 -mx-2 hover:bg-[color-mix(in_srgb,var(--color-base)_10%,transparent)] focus-visible:bg-[color-mix(in_srgb,var(--color-base)_10%,transparent)]">
           알림 모두 끄기
         </button>
       </div>
-      {permissionState === 'denied' ? (
-        <Note variant="sand">브라우저 알림 권한이 꺼져 있어요. 브라우저 설정에서 이 사이트의 알림을 허용해 주세요.</Note>
-      ) : null}
-      {testMessage ? <Note variant="calm">{testMessage}</Note> : null}
     </SettingsPage>
   )
 }

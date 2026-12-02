@@ -177,6 +177,7 @@ public class CorsIntegrationTest {
 				Arguments.of("/api/push/subscriptions", "POST"),
 				Arguments.of("/api/push/subscriptions", "DELETE"),
 				Arguments.of("/api/push/test", "POST"),
+				Arguments.of("/api/notifications/test", "POST"),
 				Arguments.of("/api/auth/oauth/providers", "GET"),
 				Arguments.of("/api/auth/oauth/kakao/start", "GET"),
 				Arguments.of("/api/auth/oauth/kakao/callback", "GET"),
