@@ -15,8 +15,8 @@ import { useFilterBarQuery, resolveDateRange } from '../hooks/useFilterBarQuery'
 import { useFitPageSize, useStablePageOnResize } from '../hooks/useFitPageSize'
 import { useHobbies } from '../hooks/useHobbies'
 import { useIsDesktop } from '../hooks/useIsDesktop'
-import { formatMonthDay } from '../lib/date'
-import { fetchRecords } from '../lib/records'
+import { addDays, formatMonthDay } from '../lib/date'
+import { fetchRecord, fetchRecords } from '../lib/records'
 
 const CARD_GAP_REM = 0.75
 
@@ -79,7 +79,7 @@ export function RecordsPage() {
     // 마지막 줄 아래 여백 최소 12px(페이지 표시는 ListPane 푸터가 따로 차지한다).
     reservePx: 12,
     columns: 1,
-    min: 4,
+    min: 2,
     max: 12,
     defaultSize: 6,
   })
@@ -113,6 +113,37 @@ export function RecordsPage() {
       }),
     placeholderData: keepPreviousData,
   })
+
+  // 다른 화면(변화 탭의 근거 등)에서 기록을 바로 열어 왔을 때, 왼쪽 목록도 그 기록이 있는 페이지로 옮겨 선택된 모습으로 보여 준다.
+  // 서버에 순번 조회가 없어서, 그 기록보다 새 기록의 수로 페이지를 짐작하고(같은 날 순서 때문에 모자랄 수 있다) 안 보이면 다음 페이지를 최대 3번 더 본다.
+  const locating = useRef<{ id: number; tries: number } | null>(null)
+  const listItemIds = listQuery.data?.items.map((item) => item.id)
+  useEffect(() => {
+    if (openId == null || !listItemIds || listQuery.isPlaceholderData) return
+    if (listItemIds.includes(openId)) {
+      locating.current = null
+      return
+    }
+    if (filter.hasActiveFilter || filter.nextState != null) return
+    const state = locating.current
+    if (state == null || state.id !== openId) {
+      locating.current = { id: openId, tries: 0 }
+      void fetchRecord(openId)
+        .then((record) => fetchRecords({ from: addDays(record.recordDate, 1), size: 1 }))
+        .then((newer) => {
+          const estimate = Math.floor(newer.totalCount / pageSize)
+          // 짐작한 페이지가 지금 페이지와 같은데도 기록이 없으면 같은 날 순서 때문이므로 다음 페이지로 간다.
+          setPage((prev) => (estimate === prev ? prev + 1 : estimate))
+        })
+        .catch(() => {
+          locating.current = null
+        })
+    } else if (state.tries < 3) {
+      state.tries += 1
+      setPage((prev) => prev + 1)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openId, listQuery.data, listQuery.isPlaceholderData])
 
   // Esc로 패널을 닫는다.
   useEffect(() => {
