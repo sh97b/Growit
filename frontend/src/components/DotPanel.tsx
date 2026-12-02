@@ -45,7 +45,7 @@ function StopLinks({ goal, inline }: { goal: DotGoal; inline: boolean }) {
   }
 
   return (
-    <div className={['flex flex-none items-center justify-between', inline ? 'min-h-9 gap-2' : 'min-h-11'].join(' ')}>
+    <div className={['flex flex-none items-center justify-between', inline ? 'min-h-9 gap-6' : 'min-h-11 w-full gap-6 px-2'].join(' ')}>
       <Link to="/dots/collection" className="inline-flex min-h-9 items-center lg:min-h-9 t-cap font-medium text-ink-3 no-underline hover:text-ink-2">
         도감 보기
       </Link>
