@@ -96,7 +96,14 @@ export function RecordDetailView({ recordId, variant = 'page', onDeleted, onOpen
         </div>
       ) : null}
 
-      {record.difficulty ? <p className="t-sub leading-[1.6] text-ink-2">막힌 점이나 나아진 점 · {record.difficulty}</p> : null}
+      {record.notesSplit ? (
+        <>
+          {record.difficulty ? <NoteLine label="막힌 점" variant="hard" text={record.difficulty} /> : null}
+          {record.improvement ? <NoteLine label="나아진 점" variant="topic" text={record.improvement} /> : null}
+        </>
+      ) : record.difficulty ? (
+        <NoteLine label="메모" variant="feel" text={record.difficulty} />
+      ) : null}
 
       {tags}
 
@@ -208,6 +215,18 @@ export function RecordDetailView({ recordId, variant = 'page', onDeleted, onOpen
       </div>
     </div>
   )
+}
+
+/** 막힌 점·나아진 점·옛 메모 한 줄: 작은 색 라벨 + 내용. 라벨 색(호박·초록)만으로 구분하지 않고 글자도 함께 쓴다. */
+function NoteLine({ label, variant, text }: { label: string; variant: 'hard' | 'topic' | 'feel'; text: string }) {
+  return (
+    <p className="flex items-baseline gap-2 t-sub leading-[1.6] text-ink-2">
+      <span className="flex-none">
+        <Tag variant={variant}>{label}</Tag>
+      </span>
+      <span className="min-w-0 whitespace-pre-wrap break-words">{text}</span>
+    </p>
+  );
 }
 
 function NeighborLink({ id, onOpenRecord, children }: { id: number; onOpenRecord?: (id: number) => void; children: React.ReactNode }) {
