@@ -70,6 +70,34 @@ function countItems(steps: RoadmapStep[]): { total: number; done: number } {
 }
 
 /** 첫 미완료 단계(항목이 하나도 없는 단계는 건너뛴다). 모두 마쳤으면 null. */
+/** 항목이 하나 이상이고 모두 체크됐을 때만 완료다(항목이 0개인 단계는 완료로 보지 않는다). */
+function isStepComplete(step: RoadmapStep): boolean {
+  const { total, done } = countItems([step])
+  return total > 0 && done === total
+}
+
+const COMPLETE_TINT = 'border-[color-mix(in_srgb,var(--color-base)_40%,white)] bg-[color-mix(in_srgb,var(--color-base)_8%,white)]'
+
+/** 단계 번호 배지. 완료되면 초록 채움에 체크 아이콘이 된다. */
+function StepBadge({ number, complete, size }: { number: number; complete: boolean; size: 'rail' | 'card' }) {
+  return (
+    <span
+      aria-hidden="true"
+      className={[
+        'flex flex-none items-center justify-center rounded-full t-sub font-semibold',
+        size === 'rail' ? 'h-7 w-7' : 'h-8 w-8',
+        complete ? 'bg-base text-white' : size === 'rail' ? 'bg-white ring-1 ring-line-2' : 'bg-[color-mix(in_srgb,var(--color-base)_14%,white)]',
+      ].join(' ')}
+    >
+      {complete ? <CheckIcon width={16} height={16} /> : number}
+    </span>
+  )
+}
+
+function CompleteChip() {
+  return <span className="inline-flex flex-none items-center rounded-full bg-[color-mix(in_srgb,var(--color-base)_16%,white)] px-2 py-0.5 t-cap font-medium text-base-ink">완료</span>
+}
+
 function currentStepId(steps: RoadmapStep[]): number | null {
   return steps.find((step) => step.items.some((item) => !item.done))?.id ?? null
 }
@@ -1008,13 +1036,9 @@ function StepRail({
                   <GripIcon />
                 </span>
               ) : null}
-              <span
-                aria-hidden="true"
-                className="flex h-7 w-7 flex-none items-center justify-center rounded-full bg-white t-sub font-semibold ring-1 ring-line-2"
-              >
-                {index + 1}
-              </span>
+              <StepBadge number={index + 1} complete={isStepComplete(step)} size="rail" />
               <span className="line-clamp-2 min-w-0 flex-1 break-words t-sub leading-[1.35]">{step.title}</span>
+              {isStepComplete(step) ? <CompleteChip /> : null}
               {step.id === currentId ? (
                 <span className="flex-none" title="현재 단계">
                   <span aria-hidden="true" className="block h-2 w-2 rounded-full bg-base" />
@@ -1085,6 +1109,7 @@ function StepCard({
   const [hintDraft, setHintDraft] = useState(step.periodHint ?? '')
   const [newItem, setNewItem] = useState('')
   const counts = countItems([step])
+  const complete = isStepComplete(step)
   const bodyId = `roadmap-step-${step.id}`
   const detail = variant === 'detail'
 
@@ -1253,11 +1278,14 @@ function StepCard({
     return (
       <section
         aria-label={`${number}단계 ${step.title}`}
-        className="flex min-h-0 flex-col gap-2 rounded-2xl border border-line-2 bg-white p-4"
+        className={['flex min-h-0 flex-col gap-2 rounded-2xl border p-4', complete ? COMPLETE_TINT : 'border-line-2 bg-white'].join(' ')}
       >
         <div className="flex flex-none items-start gap-2">
           <div className="flex min-w-0 flex-1 flex-col">
-            <h2 className="line-clamp-2 break-words text-card-title">{step.title}</h2>
+            <div className="flex min-w-0 items-center gap-2">
+              <h2 className="line-clamp-2 min-w-0 break-words text-card-title">{step.title}</h2>
+              {complete ? <CompleteChip /> : null}
+            </div>
             <p className="t-cap text-ink-2">
               {step.periodHint ? `${step.periodHint} · ` : ''}
               {counts.total}개 중 {counts.done}개 체크했어요
@@ -1277,7 +1305,7 @@ function StepCard({
     <li
       className={[
         'flex flex-col rounded-2xl border bg-white',
-        current ? 'border-[color-mix(in_srgb,var(--color-base)_45%,white)] bg-[color-mix(in_srgb,var(--color-base)_6%,white)]' : 'border-line-2',
+        complete ? COMPLETE_TINT : current ? 'border-[color-mix(in_srgb,var(--color-base)_45%,white)] bg-[color-mix(in_srgb,var(--color-base)_6%,white)]' : 'border-line-2',
       ].join(' ')}
     >
       <div className="flex items-center gap-1 pr-1">
@@ -1288,14 +1316,12 @@ function StepCard({
           onClick={onToggle}
           className="flex min-h-14 min-w-0 flex-1 items-center gap-3 rounded-2xl px-4 py-2 text-left"
         >
-          <span
-            aria-hidden="true"
-            className="flex h-8 w-8 flex-none items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--color-base)_14%,white)] t-sub font-semibold"
-          >
-            {number}
-          </span>
+          <StepBadge number={number} complete={complete} size="card" />
           <span className="flex min-w-0 flex-1 flex-col">
-            <span className="break-words text-card-title">{step.title}</span>
+            <span className="flex min-w-0 items-center gap-2">
+              <span className="min-w-0 break-words text-card-title">{step.title}</span>
+              {complete ? <CompleteChip /> : null}
+            </span>
             <span className="text-caption-min text-ink-2">
               {step.periodHint ? `${step.periodHint} · ` : ''}
               {counts.total}개 중 {counts.done}개 체크했어요
