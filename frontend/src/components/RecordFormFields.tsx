@@ -157,7 +157,7 @@ export function RecordFormFields({
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 lg:gap-x-8 lg:gap-y-4">
           <div className="flex flex-col gap-2">
             <span className="t-sub font-medium">날짜</span>
-            <div className="ui-seg">
+            <div className="ui-seg w-full lg:w-fit">
               {(['today', 'yesterday', 'custom'] as DateMode[]).map((mode) => (
                 <button
                   key={mode}
@@ -165,7 +165,7 @@ export function RecordFormFields({
                   aria-pressed={dateMode === mode}
                   onClick={() => onDateModeChange(mode)}
                   className={[
-                    'min-h-10 rounded-md px-3.5 t-sub font-medium whitespace-nowrap',
+                    'min-h-10 flex-1 rounded-md px-3.5 t-sub font-medium whitespace-nowrap lg:flex-none',
                     dateMode === mode ? 'bg-ink text-white' : 'bg-transparent text-ink-2',
                   ].join(' ')}
                 >
