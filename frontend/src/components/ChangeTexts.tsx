@@ -1,9 +1,14 @@
 import { AiLabel } from './AiLabel'
+import { CheckCircleIcon } from './icons'
 import type { RecordAnalysisChange } from '../lib/records'
 
-/** change(구체적 변화)가 없고 support(응원)만 있으면 "달라진 점" 대신 이 이름을 쓴다. */
+/** 카드 종류별 칩 이름: COMPARE=달라진 점, STRENGTH=잘한 점(체크 원), COMFORT=응원 한마디. 종류가 없는 예전 응답은 text 유무로 정한다. */
 export function ChangeLabel({ change }: { change: RecordAnalysisChange }) {
-  return <AiLabel>{change.text ? '달라진 점' : '응원 한마디'}</AiLabel>
+  const kind = change.cardKind ?? (change.text ? 'COMPARE' : 'COMFORT')
+  if (kind === 'STRENGTH') {
+    return <AiLabel icon={<CheckCircleIcon width={14} height={14} className="text-base" aria-hidden="true" />}>잘한 점</AiLabel>
+  }
+  return <AiLabel>{kind === 'COMPARE' ? '달라진 점' : '응원 한마디'}</AiLabel>
 }
 
 /**

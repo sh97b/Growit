@@ -15,8 +15,11 @@ export const AI_PROVIDER_DOWN_NOTICE = '지금은 AI 기능을 잠시 쓸 수 �
 
 export type RecordRelated = { id: number; recordDate: string; content: string }
 
-/** text(구체적 변화)와 support(응원·위로)는 둘 중 하나가 없을 수 있다. 예전 결과는 text만 있다. */
-export type RecordAnalysisChange = { text: string | null; support?: string | null; evidence: RecordRelated }
+/** 서버가 정한 AI 카드 종류. 카드가 없으면(NONE) change 자체가 null이다. 예전 응답에는 없다(text가 있으면 COMPARE, 없으면 COMFORT로 본다). */
+export type ChangeCardKind = 'COMPARE' | 'STRENGTH' | 'COMFORT'
+
+/** text(이전 기록과의 비교)와 support(잘한 점·응원)는 둘 중 하나가 없을 수 있다. 예전 결과는 text만 있다. */
+export type RecordAnalysisChange = { text: string | null; support?: string | null; evidence: RecordRelated; cardKind?: ChangeCardKind }
 
 /** 오늘 기록이 로드맵 항목을 해 본 것으로 보일 때의 제안. 답하거나 항목이 체크되면 사라진다. */
 export type RecordRoadmapSuggestion = { itemId: number; text: string; stepTitle: string }
