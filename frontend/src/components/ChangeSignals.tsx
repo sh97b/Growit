@@ -5,11 +5,21 @@ type Summary = { recordedDays: number; records: number; minutes: number }
 
 function SignalCard({ label, value, prevText, change }: { label: string; value: string; prevText: string; change: Change | null }) {
   return (
-    <div className="ui-card flex min-h-0 flex-1 flex-col justify-center gap-0.5 !p-3 lg:!px-4">
-      <p className="t-sub text-ink-2">{label}</p>
-      <p className="t-stat text-ink">{value}</p>
-      <p className="flex flex-wrap items-baseline gap-x-2 t-sub text-ink-2">
-        <span>이전 4주 {prevText}</span>
+    <div className="ui-card flex min-h-0 flex-1 flex-col justify-center gap-0 !p-2 lg:gap-0.5 lg:!p-3 lg:!px-4">
+      {/* 글자 크기는 토큰만 쓴다: 모바일(2×2 작은 카드)은 t-cap·t-key, 웹은 t-sub·t-stat. */}
+      <p className="truncate text-ink-2">
+        <span className="t-cap lg:hidden">{label}</span>
+        <span className="t-sub hidden lg:inline">{label}</span>
+      </p>
+      <p className="truncate text-ink">
+        <span className="t-key lg:hidden">{value}</span>
+        <span className="t-stat hidden lg:inline">{value}</span>
+      </p>
+      <p className="t-cap flex items-baseline gap-x-1.5 truncate text-ink-2 lg:flex-wrap lg:gap-x-2">
+        <span>
+          이전 <span className="max-lg:hidden">4주 </span>
+          {prevText}
+        </span>
         {change ? (
           <span className="inline-flex items-baseline gap-1 text-ink">
             {change.kind === 'same' ? null : <span aria-hidden="true">{change.kind === 'up' ? '▲' : '▼'}</span>}
@@ -65,6 +75,7 @@ export function ChangeSignals({ trend, summary }: { trend: GrowthTrend; summary:
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3">
+      <div className="grid grid-cols-2 gap-2 lg:contents">
       <SignalCard
         label="기록한 날"
         value={`${recent.days}일`}
@@ -84,6 +95,7 @@ export function ChangeSignals({ trend, summary }: { trend: GrowthTrend; summary:
         prevText={`${prevTried}번`}
         change={changeOf(recentTried, prevTried, (diff) => `${diff}번`)}
       />
+      </div>
       {recent.roadmapTotal > 0 ? (
         <p className="flex-none t-sub text-ink-2">
           로드맵 {recent.roadmapDone}/{recent.roadmapTotal} 체크 <span className="t-cap">(최근 4주)</span>

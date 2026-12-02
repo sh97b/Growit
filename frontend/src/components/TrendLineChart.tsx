@@ -164,7 +164,7 @@ export function TrendLineChart({
         if (event.pointerType === 'mouse') setActive(null)
       }}
       aria-label={`${METRIC_LABEL[metric]} 그래프. 방향키로 주를 옮겨 볼 수 있어요`}
-      className="relative h-64 min-h-0 w-full touch-pan-y rounded-[var(--r-ctl)] lg:h-auto lg:flex-1"
+      className="relative h-[120px] min-h-0 w-full touch-pan-y rounded-[var(--r-ctl)] lg:h-auto lg:flex-1"
     >
       {width > 0 && height > 0 ? (
         <svg

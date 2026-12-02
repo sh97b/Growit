@@ -91,10 +91,10 @@ function FlowTab({ trend, growth }: { trend: GrowthTrend; growth: Growth | undef
 
   return (
     <div className="grid gap-4 lg:min-h-0 lg:flex-1 lg:grid-cols-[62fr_38fr] lg:grid-rows-[minmax(0,1fr)]">
-      <section aria-label="주별 흐름" className="ui-card flex min-w-0 flex-col gap-3 lg:min-h-0">
+      <section aria-label="주별 흐름" className="ui-card flex min-w-0 flex-col gap-2 max-lg:!p-3 lg:min-h-0 lg:gap-3">
         <div className="flex flex-none flex-wrap items-center justify-between gap-2">
-          <h2 className="t-section">주별 흐름</h2>
-          <div role="group" aria-label="보는 기준" className="ui-seg">
+          <h2 className="t-section max-lg:sr-only">주별 흐름</h2>
+          <div role="group" aria-label="보는 기준" className="ui-seg max-lg:w-full max-lg:[&>button]:flex-1">
             {METRICS.map((key) => (
               <button key={key} type="button" aria-pressed={metric === key} onClick={() => setMetric(key)}>
                 {METRIC_LABEL[key]}
@@ -103,15 +103,15 @@ function FlowTab({ trend, growth }: { trend: GrowthTrend; growth: Growth | undef
           </div>
         </div>
         {tableView ? (
-          <div className="flex h-64 min-h-0 flex-col lg:h-auto lg:flex-1">
+          <div className="flex min-h-0 flex-col lg:flex-1">
             <DataTable caption="주별 흐름" data={tableData} />
           </div>
         ) : (
           <TrendLineChart weeks={weeks} markers={trend.markers} metric={metric} currentWeek={currentWeek} ariaLabel={ariaLabel} />
         )}
-        <div className="flex flex-none flex-wrap items-center justify-between gap-x-4 gap-y-1">
+        <div className="flex flex-none flex-wrap items-center justify-between gap-x-4 gap-y-0">
           <MarkerLegend types={markerTypes} showCurrent={hasCurrent && !tableView} />
-          <button type="button" aria-pressed={tableView} onClick={() => setTableView((prev) => !prev)} className="ui-btn ui-btn--ghost">
+          <button type="button" aria-pressed={tableView} onClick={() => setTableView((prev) => !prev)} className="inline-flex min-h-9 items-center rounded-[var(--r-ctl)] px-3 t-sub font-medium text-ink lg:min-h-10">
             {tableView ? '그래프로 보기' : '표로 보기'}
           </button>
         </div>
@@ -127,7 +127,7 @@ function Spark({ hobbyId }: { hobbyId: number }) {
   const { data } = useGrowthTrend(hobbyId, SPARK_WEEKS)
   const width = 120
   const height = 32
-  if (!data || data.weeks.length < 2) return <span className="block h-8 w-[120px]" aria-hidden="true" />
+  if (!data || data.weeks.length < 2) return <span className="block h-8 w-full lg:w-[120px]" aria-hidden="true" />
   const max = Math.max(1, ...data.weeks.map((week) => week.days))
   const points = data.weeks.map((week, index) => [
     3 + (index * (width - 6)) / (data.weeks.length - 1),
@@ -135,9 +135,9 @@ function Spark({ hobbyId }: { hobbyId: number }) {
   ])
   const line = points.map(([x, y], index) => `${index === 0 ? 'M' : 'L'}${x.toFixed(1)} ${y.toFixed(1)}`).join(' ')
   return (
-    <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} aria-hidden="true" className="block flex-none">
+    <svg viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" aria-hidden="true" className="block h-8 w-full min-w-0 flex-1 lg:w-[120px] lg:flex-none">
       <path d={`${line} L${width - 3} ${height - 3} L3 ${height - 3} Z`} fill="var(--bar-count)" opacity="0.35" />
-      <path d={line} fill="none" stroke="var(--bar-count-edge)" strokeWidth="1.8" strokeLinejoin="round" />
+      <path d={line} fill="none" stroke="var(--bar-count-edge)" strokeWidth="1.8" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
       <circle cx={points[points.length - 1][0]} cy={points[points.length - 1][1]} r="2.6" fill="var(--bar-count-edge)" />
     </svg>
   )
@@ -185,24 +185,29 @@ function HobbyTab({ growth, onPick }: { growth: Growth; onPick: (hobbyId: number
                     type="button"
                     onClick={() => onPick(hobby.hobbyId)}
                     className={[
-                      'ui-card flex min-h-11 w-full items-center justify-between gap-x-4 gap-y-1 !p-3 text-left',
-                      'max-lg:flex-wrap',
+                      'ui-card flex min-h-[64px] w-full items-center justify-between gap-x-3 !p-3 !py-2 text-left lg:min-h-11 lg:gap-x-4 lg:!py-3',
                       hobby.archived ? 'opacity-60' : '',
                     ].join(' ')}
                   >
-                    <span className="min-w-0 flex-1 basis-40">
+                    {/* 모바일: [이름 + 마지막 기록일] [스파크라인(남는 폭)] [오른쪽 정렬 기록 수·시간]. 웹: 이름·기록 수·시간 | 스파크라인 | 마지막 기록일. */}
+                    <span className="min-w-0 basis-[34%] lg:flex-1 lg:basis-40">
                       <span className="block truncate t-key text-ink" title={hobby.name}>
                         {hobbyName(hobby.name, hobby.archived)}
                       </span>
-                      <span className="block truncate t-sub text-ink-2">
+                      <span className="block truncate t-sub text-ink-2 max-lg:hidden">
                         기록 {hobby.records}개 · {formatDurationMinutes(hobby.minutes)}
                       </span>
+                      <span className="block truncate t-cap text-ink-3 lg:hidden">{hobby.lastDate ? formatMonthDay(hobby.lastDate) : ''}</span>
                     </span>
-                    <span className="flex flex-none items-center gap-4">
+                    <span className="flex min-w-0 flex-1 items-center gap-4 lg:flex-none">
                       <Spark hobbyId={hobby.hobbyId} />
-                      <span className="w-28 flex-none text-right t-sub text-ink-2">
+                      <span className="w-28 flex-none text-right t-sub text-ink-2 max-lg:hidden">
                         {hobby.lastDate ? `마지막 ${formatMonthDay(hobby.lastDate)}` : ''}
                       </span>
+                    </span>
+                    <span className="flex-none text-right lg:hidden">
+                      <span className="block t-sub text-ink">기록 {hobby.records}개</span>
+                      <span className="block t-cap text-ink-2">{formatDurationMinutes(hobby.minutes)}</span>
                     </span>
                   </button>
                 </li>
@@ -355,7 +360,7 @@ export function GrowthPage() {
   }
 
   return (
-    <div className="flex flex-col gap-3 lg:min-h-0 lg:flex-1">
+    <div className="flex flex-col gap-3 max-lg:-mb-16 lg:min-h-0 lg:flex-1">
       <h1 className="ui-page-title">성장</h1>
 
       <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between lg:gap-4">

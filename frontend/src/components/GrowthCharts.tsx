@@ -39,7 +39,7 @@ export type TableData = {
 export function DataTable({ caption, data }: { caption: string; data: TableData }) {
   return (
     <div
-      className="scrollbar-thin-fade min-h-0 w-full overflow-auto overscroll-contain flex-1"
+      className="scrollbar-thin-fade min-h-0 w-full max-h-[min(320px,60dvh)] overflow-auto overscroll-contain lg:max-h-none lg:flex-1"
       tabIndex={0}
       role="region"
       aria-label={`${caption} 표`}
@@ -74,7 +74,7 @@ export function DataTable({ caption, data }: { caption: string; data: TableData 
                 <td
                   key={column}
                   className={[
-                    'border-b border-line px-2 py-1',
+                    'h-10 border-b border-line px-2 py-1 lg:h-auto',
                     data.numeric?.includes(column) ? 'text-right tabular-nums' : '',
                   ].join(' ')}
                 >
@@ -149,7 +149,7 @@ export function ChartCard({
       {intro ? <div className="flex-none">{intro}</div> : null}
       <div
         ref={bodyRef}
-        style={showTable && !isDesktop && chartHeight ? { height: chartHeight } : undefined}
+        style={showTable && isDesktop && chartHeight ? { height: chartHeight } : undefined}
         className={[
           'flex min-h-0 flex-col lg:flex-1',
           !showTable && scrollBody ? 'scrollbar-thin-fade lg:overflow-y-auto' : '',
