@@ -103,6 +103,11 @@ export function RecordsPage() {
     queryFn: () => fetchRecords({ page: 0, size: 1 }),
   })
 
+  // 다른 화면(변화 탭의 근거 등)에서 기록을 바로 열어 왔을 때는 첫 페이지를 그리지 않고, 그 기록이 있는 페이지를 먼저 알아낸 뒤 바로 그 페이지를 보여 준다.
+  const [locateReadyFor, setLocateReadyFor] = useState<number | null>(null)
+  const filtersOn = filter.hasActiveFilter || filter.nextState != null
+  const locatePending = openId != null && !filtersOn && locateReadyFor !== openId
+
   const listQuery = useQuery({
     queryKey: ['records', 'list', filter.hobbyId, filter.q, from, to, page, pageSize, filter.nextState],
     queryFn: () =>
@@ -116,41 +121,48 @@ export function RecordsPage() {
         nextAction: filter.nextState ?? undefined,
       }),
     placeholderData: keepPreviousData,
+    enabled: !locatePending,
   })
 
-  // 다른 화면(변화 탭의 근거 등)에서 기록을 바로 열어 왔을 때, 왼쪽 목록도 그 기록이 있는 페이지로 옮겨 선택된 모습으로 보여 준다.
   // 서버에 순번 조회가 없어서, 그 기록보다 새 기록의 수로 페이지를 짐작하고(같은 날 순서 때문에 모자랄 수 있다) 안 보이면 다음 페이지를 최대 3번 더 본다.
   // 한 기록(openId)당 한 번만 한다 — 이미 찾았거나 처리한 기록은 이후 사용자가 페이지를 넘겨도 다시 끌어오지 않는다.
-  const locating = useRef<{ id: number; tries: number; done: boolean; estimated: boolean } | null>(null)
   const listItemIds = listQuery.data?.items.map((item) => item.id)
+  const listItemIdsRef = useRef(listItemIds)
+  listItemIdsRef.current = listItemIds
+  const pageSizeRef = useRef(pageSize)
+  pageSizeRef.current = pageSize
   useEffect(() => {
-    if (openId == null || !listItemIds || listQuery.isPlaceholderData) return
-    const state = locating.current
-    if (state && state.id === openId && state.done) return
-    if (listItemIds.includes(openId)) {
-      // 줄 수 측정 전(기본 6줄)에 보인 것만으로는 끝내지 않는다 — 측정 뒤 줄 수가 바뀌면 다시 확인한다.
-      if (fitReady) locating.current = { id: openId, tries: 0, done: true, estimated: true }
+    if (openId == null || !fitReady || locateReadyFor === openId) return
+    // 줄 수 측정이 끝난 뒤에 짐작해야 페이지가 맞는다. 이미 목록에 있거나 조건이 걸려 있으면 옮길 필요가 없다.
+    if (filtersOn || listItemIdsRef.current?.includes(openId)) {
+      setLocateReadyFor(openId)
       return
     }
-    if (filter.hasActiveFilter || filter.nextState != null) return
-    if (state == null || state.id !== openId) {
-      const mine = { id: openId, tries: 0, done: false, estimated: false }
-      locating.current = mine
-      void fetchRecord(openId)
-        .then((record) => fetchRecords({ from: addDays(record.recordDate, 1), size: 1 }))
-        .then((newer) => {
-          if (locating.current !== mine || mine.done) return
-          const estimate = Math.floor(newer.totalCount / pageSize)
-          // 짐작한 페이지가 지금 페이지와 같은데도 기록이 없으면 같은 날 순서 때문이므로 다음 페이지로 간다.
-          mine.estimated = true
-          setPage((prev) => (estimate === prev ? prev + 1 : estimate))
-        })
-        .catch(() => {
-          mine.done = true
-        })
-    } else if (!state.estimated) {
-      // 페이지 짐작을 서버에서 받아 오는 중에는 다른 효과 실행으로 페이지를 건드리지 않는다.
-      return
+    let cancelled = false
+    void fetchRecord(openId)
+      .then((record) => fetchRecords({ from: addDays(record.recordDate, 1), size: 1 }))
+      .then((newer) => {
+        if (cancelled) return
+        setPage(Math.floor(newer.totalCount / pageSizeRef.current))
+        setLocateReadyFor(openId)
+      })
+      .catch(() => {
+        if (!cancelled) setLocateReadyFor(openId)
+      })
+    return () => {
+      cancelled = true
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openId, fitReady])
+
+  const scan = useRef<{ id: number; tries: number; done: boolean } | null>(null)
+  useEffect(() => {
+    if (openId == null || locateReadyFor !== openId || !listItemIds || listQuery.isPlaceholderData) return
+    if (scan.current?.id !== openId) scan.current = { id: openId, tries: 0, done: false }
+    const state = scan.current
+    if (state.done) return
+    if (listItemIds.includes(openId) || filtersOn) {
+      state.done = true
     } else if (state.tries < 3) {
       state.tries += 1
       setPage((prev) => prev + 1)
@@ -158,7 +170,7 @@ export function RecordsPage() {
       state.done = true
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [openId, listQuery.data, listQuery.isPlaceholderData, fitReady])
+  }, [openId, locateReadyFor, listQuery.data, listQuery.isPlaceholderData])
 
   // Esc로 패널을 닫는다.
   useEffect(() => {
@@ -189,6 +201,8 @@ export function RecordsPage() {
     return <Loading />
   }
 
+  // 위치를 찾는 동안에는 캐시에 남은 첫 페이지도 보여 주지 않는다(그 기록이 이미 보이는 경우만 예외).
+  const listLoading = listQuery.isLoading || (locatePending && !listQuery.data?.items.some((item) => item.id === openId))
   const noRecordsAtAll = (totalQuery.data?.totalCount ?? 0) === 0
   const records = listQuery.data?.items ?? []
   const totalCount = listQuery.data?.totalCount ?? 0
@@ -265,9 +279,9 @@ export function RecordsPage() {
         className="lg:min-h-0 lg:flex-1"
         footer={<Pagination page={page} totalPages={totalPages} onChange={setPage} />}
       >
-        {listQuery.isLoading ? <Loading /> : null}
+        {listLoading ? <Loading /> : null}
 
-        {!listQuery.isLoading && totalCount === 0 ? (
+        {!listLoading && totalCount === 0 ? (
           <div className="flex flex-col items-start gap-2 rounded-2xl bg-surface p-5">
             <p className="t-sub text-ink-2">조건에 맞는 기록이 없어요.</p>
             {hasAnyFilter ? (
@@ -282,7 +296,7 @@ export function RecordsPage() {
           </div>
         ) : null}
 
-        {!listQuery.isLoading && totalCount > 0 ? (
+        {!listLoading && totalCount > 0 ? (
           <div className="grid grid-cols-1 content-start gap-2 lg:gap-3" style={{ ['--row-h' as string]: `${rowHeightPx}px` }}>
             {records.map((record) => {
               const tags = record.tags ?? record.analysis?.tags ?? []
