@@ -11,7 +11,6 @@ import { Loading } from './Loading'
 import { NextActionStatus } from './NextActionStatus'
 import { RoadmapSuggestionCard } from './RoadmapSuggestionCard'
 import { Note } from './Note'
-import { Split } from './PageLayout'
 import { Tag } from './Tag'
 import {
   ChevronLeftIcon,
@@ -78,7 +77,10 @@ export function RecordDetailView({ recordId, variant = 'page', onDeleted, onOpen
     else navigate('/records', { replace: true })
   }
 
-  const analysisSection = <AnalysisSection record={record} aiEnabled={currentUser?.aiEnabled ?? true} />
+  const aiEnabled = currentUser?.aiEnabled ?? true
+  const analysisSection = <AnalysisSection record={record} aiEnabled={aiEnabled} />
+  // 웹 상세(2열)에서는 태그를 왼쪽 열로 옮기고 오른쪽 AI 열에서는 뺀다. 이어서 볼 기록은 접어 둔다.
+  const sideAnalysis = <AnalysisSection record={record} aiEnabled={aiEnabled} hideTags collapseRelated />
 
   const main = (
     <>
@@ -105,6 +107,12 @@ export function RecordDetailView({ recordId, variant = 'page', onDeleted, onOpen
         ) : null}
 
         {record.difficulty ? <p className="t-sub leading-[1.6] text-ink-2">막힌 점이나 나아진 점 · {record.difficulty}</p> : null}
+
+        {panel ? null : (
+          <div className="hidden lg:block">
+            <RecordTagsSection record={record} />
+          </div>
+        )}
 
         <div className="flex gap-2 pt-1">
           <Button type="button" variant="secondary" size="sm" onClick={() => navigate(`/records/${record.id}/edit`)}>
@@ -161,13 +169,17 @@ export function RecordDetailView({ recordId, variant = 'page', onDeleted, onOpen
     </>
   )
 
-  const side = <div className="hidden lg:flex lg:flex-col lg:gap-5">{analysisSection}</div>
+  const side = <div className="hidden lg:flex lg:flex-col lg:gap-4">{sideAnalysis}</div>
 
   if (panel) return <div className="flex flex-col gap-4">{main}</div>
 
   return (
-    <div className="flex flex-col gap-6 lg:min-h-0 lg:flex-1">
-      <Split main={main} side={side} className="lg:min-h-0 lg:flex-1" />
+    <div className="flex flex-col gap-4 lg:min-h-0 lg:flex-1">
+      {/* 웹: 왼쪽 55%(본문·메타·태그·수정/삭제) | 오른쪽 45%(AI 달라진 점·다음에 해 볼 일·비교). 각 열은 넘칠 때만 안에서 스크롤한다. */}
+      <div className="flex flex-col gap-5 lg:grid lg:min-h-0 lg:flex-1 lg:grid-cols-[55fr_45fr] lg:gap-8">
+        <div className="flex min-w-0 flex-col gap-4 lg:h-full lg:min-h-0 lg:overflow-y-auto lg:overflow-x-hidden lg:overscroll-contain scrollbar-thin-fade">{main}</div>
+        <div className="min-w-0 lg:h-full lg:min-h-0 lg:overflow-y-auto lg:overflow-x-hidden lg:overscroll-contain scrollbar-thin-fade">{side}</div>
+      </div>
     </div>
   )
 }
@@ -209,9 +221,9 @@ function ChangeBlock({ record, analysis }: { record: RecordDetail; analysis: Rec
  * AI 정리가 없는 기록(꺼짐·건너뜀·실패·아직 안 함)도 태그는 직접 달 수 있어야 해서, 정리 결과 카드 아래에
  * 태그 영역을 따로 붙인다. 정리가 끝난 기록은 AnalysisBody 안의 태그 영역을 쓴다.
  */
-function AnalysisSection({ record, aiEnabled }: { record: RecordDetail; aiEnabled: boolean }) {
-  const body = <AnalysisBody record={record} aiEnabled={aiEnabled} />
-  if (record.aiStatus === 'PENDING' || (record.aiStatus === 'DONE' && record.analysis)) return body
+function AnalysisSection({ record, aiEnabled, hideTags = false, collapseRelated = false }: { record: RecordDetail; aiEnabled: boolean; hideTags?: boolean; collapseRelated?: boolean }) {
+  const body = <AnalysisBody record={record} aiEnabled={aiEnabled} hideTags={hideTags} collapseRelated={collapseRelated} />
+  if (hideTags || record.aiStatus === 'PENDING' || (record.aiStatus === 'DONE' && record.analysis)) return body
   return (
     <div className="flex flex-col gap-3">
       {body}
@@ -220,7 +232,7 @@ function AnalysisSection({ record, aiEnabled }: { record: RecordDetail; aiEnable
   )
 }
 
-function AnalysisBody({ record, aiEnabled }: { record: RecordDetail; aiEnabled: boolean }) {
+function AnalysisBody({ record, aiEnabled, hideTags, collapseRelated }: { record: RecordDetail; aiEnabled: boolean; hideTags: boolean; collapseRelated: boolean }) {
   const reanalyze = useReanalyzeRecord()
   // 실패·미완료 분석은 자동으로 다시 하지 않는다. 누를 때만 AI를 부르고, 하루 한도가 있다는 것만 작게 알린다.
   const retry = aiEnabled ? (
@@ -307,17 +319,31 @@ function AnalysisBody({ record, aiEnabled }: { record: RecordDetail; aiEnabled: 
 
       <AiLabel>AI 정리</AiLabel>
 
-      <RecordTagsSection record={record} />
+      {hideTags ? null : <RecordTagsSection record={record} />}
 
       {analysis.relatedRecords.length > 0 ? (
-        <div className="flex flex-col gap-2 pt-2">
-          <h2 className="text-card-title">이어서 볼 기록</h2>
-          <div className="flex flex-col gap-2">
-            {analysis.relatedRecords.map((related) => (
-              <EvidenceChip key={related.id} record={related} block />
-            ))}
+        collapseRelated ? (
+          <details className="group rounded-xl border border-line bg-white px-3">
+            <summary className="flex min-h-11 cursor-pointer items-center justify-between gap-2 t-sub font-medium text-ink">
+              이어서 볼 기록 {analysis.relatedRecords.length}개
+              <span aria-hidden="true" className="text-ink-2 group-open:rotate-180">▾</span>
+            </summary>
+            <div className="flex flex-col gap-2 pb-3">
+              {analysis.relatedRecords.map((related) => (
+                <EvidenceChip key={related.id} record={related} block />
+              ))}
+            </div>
+          </details>
+        ) : (
+          <div className="flex flex-col gap-2 pt-2">
+            <h2 className="text-card-title">이어서 볼 기록</h2>
+            <div className="flex flex-col gap-2">
+              {analysis.relatedRecords.map((related) => (
+                <EvidenceChip key={related.id} record={related} block />
+              ))}
+            </div>
           </div>
-        </div>
+        )
       ) : null}
     </div>
   )
