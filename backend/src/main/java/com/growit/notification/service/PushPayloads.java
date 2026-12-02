@@ -24,9 +24,9 @@ public final class PushPayloads {
 
 	private static final ObjectMapper MAPPER = new ObjectMapper();
 
-	public static final Payload TEST = new Payload("알림이 잘 와요", "이 기기로 알림이 오고 있어요.");
-	public static final Payload DAILY_REMINDER = new Payload("오늘 한 줄만 남겨도 충분해요", "오늘 한 일을 한 줄로 가볍게 남겨 봐요.");
-	public static final Payload COACH_ARRIVAL = new Payload("새 회고가 도착했어요", "기록을 바탕으로 정리한 회고를 열어 봐요.");
+	public static final Payload TEST = new Payload("테스트 알림", "이 기기로 알림이 잘 오고 있어요.");
+	public static final Payload DAILY_REMINDER = new Payload("오늘의 한 줄", "오늘 한 일을 한 줄로 가볍게 남겨 봐요.");
+	public static final Payload COACH_ARRIVAL = new Payload("새 회고", "기록을 바탕으로 정리한 회고가 도착했어요.");
 
 	private PushPayloads() {
 	}
