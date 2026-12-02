@@ -20,7 +20,6 @@ import { useHobbies } from '../hooks/useHobbies'
 import { useIsDesktop } from '../hooks/useIsDesktop'
 import { ApiError } from '../lib/api'
 import {
-  fetchAiUsage,
   fetchCompare,
   fetchCompareBasis,
   submitAiResultFeedback,
@@ -85,7 +84,6 @@ export function ChangesPage() {
       submitAiResultFeedback<CompareResult>(id, value),
   })
 
-  const usageQuery = useQuery({ queryKey: ['ai', 'usage'], queryFn: fetchAiUsage })
 
   if (userLoading || hobbiesLoading) {
     return <Loading />
@@ -143,10 +141,6 @@ export function ChangesPage() {
       : basis && basis.pastIsOldest
         ? `${PERIODS.find((p) => p.value === compareTo)?.label ?? '이전'} 기록이 아직 없어서 가장 오래된 기록${basis.pastDate ? ` (${formatMonthDay(basis.pastDate)})` : ''}과 비교했어요`
         : ''
-
-  const headerAction = usageQuery.data ? (
-    <span className="text-caption-min text-ink-2">오늘 {usageQuery.data.remaining}회 남음</span>
-  ) : null
 
   const showResult = !compareQuery.isFetching && !!result && !result.locked
 
@@ -368,8 +362,7 @@ export function ChangesPage() {
   const desktopHeader = (
     <ReviewToolbar
       title="나의 변화"
-      condition={conditionNode}
-      aside={headerAction}
+      aside={conditionNode}
     />
   )
 
@@ -559,7 +552,6 @@ export function ChangesPage() {
       <ReviewToolbar
         title="나의 변화"
         condition={conditionNode}
-        aside={headerAction}
       />
       <ConditionChips chips={conditionChips} />
       {comparison}
