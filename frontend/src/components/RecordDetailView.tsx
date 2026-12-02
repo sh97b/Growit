@@ -222,6 +222,24 @@ function AnalysisSection({ record, aiEnabled }: { record: RecordDetail; aiEnable
 
 function AnalysisBody({ record, aiEnabled }: { record: RecordDetail; aiEnabled: boolean }) {
   const reanalyze = useReanalyzeRecord()
+  // 실패·미완료 분석은 자동으로 다시 하지 않는다. 누를 때만 AI를 부르고, 하루 한도가 있다는 것만 작게 알린다.
+  const retry = aiEnabled ? (
+    <div className="flex flex-col gap-0.5">
+      <button
+        type="button"
+        disabled={reanalyze.isPending}
+        onClick={() => reanalyze.mutate(record.id)}
+        className="inline-flex min-h-11 w-fit items-center gap-1.5 t-sub font-medium text-base-ink no-underline rounded-full px-2 -mx-2 hover:bg-[color-mix(in_srgb,var(--color-base)_10%,transparent)] focus-visible:bg-[color-mix(in_srgb,var(--color-base)_10%,transparent)] disabled:opacity-40"
+      >
+        <RefreshIcon width={16} height={16} />
+        AI 정리 다시 하기
+      </button>
+      <p className="t-cap text-ink-3">AI 정리는 하루에 쓸 수 있는 횟수가 정해져 있어요.</p>
+      {reanalyze.isError ? (
+        <p className="t-cap text-ink-2">{reanalyze.error instanceof ApiError ? reanalyze.error.message : '잠시 후 다시 시도해 주세요'}</p>
+      ) : null}
+    </div>
+  ) : null
 
 
   if (record.aiStatus === 'PENDING') {
@@ -233,7 +251,12 @@ function AnalysisBody({ record, aiEnabled }: { record: RecordDetail; aiEnabled: 
   }
 
   if (record.aiStatus === 'FAILED' && record.aiFailReason === 'PROVIDER_DOWN') {
-    return <Note variant="calm">{AI_PROVIDER_DOWN_NOTICE}</Note>
+    return (
+      <div className="flex flex-col gap-2">
+        <Note variant="calm">{AI_PROVIDER_DOWN_NOTICE}</Note>
+        {retry}
+      </div>
+    )
   }
 
   if (record.aiStatus === 'FAILED') {
@@ -241,25 +264,12 @@ function AnalysisBody({ record, aiEnabled }: { record: RecordDetail; aiEnabled: 
       <div className="flex flex-col gap-3">
         <Note variant="sand">지금은 AI 정리를 할 수 없었어요. 기록은 그대로 남아 있어요.</Note>
         {aiEnabled ? (
-          <button
-            type="button"
-            disabled={reanalyze.isPending}
-            onClick={() => reanalyze.mutate(record.id)}
-            className="inline-flex min-h-11 w-fit items-center gap-1.5 t-sub font-medium text-base-ink no-underline rounded-full px-2 -mx-2 hover:bg-[color-mix(in_srgb,var(--color-base)_10%,transparent)] focus-visible:bg-[color-mix(in_srgb,var(--color-base)_10%,transparent)]"
-          >
-            <RefreshIcon width={16} height={16} />
-            다시 시도하기
-          </button>
+          retry
         ) : (
           <Link to="/settings/ai" className="inline-flex min-h-11 w-fit items-center t-sub font-medium text-base-ink no-underline rounded-full px-2 -mx-2 hover:bg-[color-mix(in_srgb,var(--color-base)_10%,transparent)] focus-visible:bg-[color-mix(in_srgb,var(--color-base)_10%,transparent)]">
             설정에서 AI 정리 켜기
           </Link>
         )}
-        {reanalyze.isError ? (
-          <Note variant="sand">
-            {reanalyze.error instanceof ApiError ? reanalyze.error.message : '잠시 후 다시 시도해 주세요'}
-          </Note>
-        ) : null}
       </div>
     )
   }
@@ -278,7 +288,12 @@ function AnalysisBody({ record, aiEnabled }: { record: RecordDetail; aiEnabled: 
   }
 
   if (record.aiStatus === 'NONE' || !record.analysis) {
-    return <Note variant="calm">이 기록은 아직 정리되지 않았어요.</Note>
+    return (
+      <div className="flex flex-col gap-2">
+        <Note variant="calm">이 기록은 아직 정리되지 않았어요.</Note>
+        {retry}
+      </div>
+    )
   }
 
   const analysis = record.analysis

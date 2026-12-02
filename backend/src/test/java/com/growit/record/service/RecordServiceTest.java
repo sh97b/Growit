@@ -489,6 +489,26 @@ class RecordServiceTest {
 	}
 
 	@Test
+	void update_sameContentResent_doesNotTriggerReanalysis() {
+		Long userId = createUser();
+		RecordService service = recordServiceWithAiEnabled();
+		Long hobbyId = createHobby(userId, "기타");
+		RecordResponse created = service.create(userId,
+				new RecordCreateRequest(hobbyId, LocalDate.now(), "연습했다", null, null, null, null));
+		activityRecordRepository.findById(created.id()).orElseThrow()
+				.markAnalysisDone("{\"title\":\"기존\",\"tags\":[],\"relatedRecordIds\":[],\"change\":null,"
+						+ "\"tagsFeedback\":null,\"changeFeedback\":null}");
+		Mockito.clearInvocations(eventPublisher);
+
+		RecordResponse updated = service.update(userId, created.id(),
+				new RecordUpdateRequest(null, LocalDate.now(), JsonNullable.of("연습했다"), JsonNullable.of(30),
+						JsonNullable.undefined(), JsonNullable.undefined(), null));
+
+		assertThat(updated.aiStatus()).isEqualTo(AiStatus.DONE);
+		verify(eventPublisher, Mockito.never()).publishEvent(any());
+	}
+
+	@Test
 	void reanalyze_pending_returnsAsIsWithoutPublishingAgain() {
 		Long userId = createUser();
 		RecordService service = recordServiceWithAiEnabled();

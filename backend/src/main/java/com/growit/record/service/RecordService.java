@@ -202,15 +202,15 @@ public class RecordService {
 
 	/**
 	 * {@code minutes}·{@code difficulty}·{@code feeling}은 안 보내면 유지, null로 보내면 비운다(JsonNullable로 구분).
-	 * 재분석은 글·어려운 점·감정·날짜·분야 중 하나라도 바뀔 때만 트리거한다(minutes·isMilestone만 바뀌면 기존 분석을 그대로 둔다).
+	 * 재분석은 글 또는 막힌 점(difficulty)의 값이 실제로 달라졌을 때만 트리거한다. 시간·감정·태그·날짜·분야·isMilestone만
+	 * 바뀌거나 같은 값을 다시 보낸 경우에는 기존 분석을 그대로 둔다.
 	 */
 	@Transactional
 	public RecordResponse update(Long userId, Long id, RecordUpdateRequest request) {
 		ActivityRecord record = findOwned(userId, id);
 		LocalDate previousDate = record.getRecordDate();
-		boolean analysisRelevantChange = request.hobbyId() != null || request.recordDate() != null
-				|| isPresent(request.content()) || isPresent(request.difficulty()) || isPresent(request.feeling())
-				|| (request.customFeelingId() != null && request.customFeelingId().isPresent());
+		String previousContent = record.getContent();
+		String previousDifficulty = blankToNull(record.getDifficulty());
 
 		if (request.hobbyId() != null) {
 			Hobby hobby = findOwnedHobby(userId, request.hobbyId());
@@ -257,6 +257,8 @@ public class RecordService {
 			record.setMilestone(request.isMilestone());
 		}
 
+		boolean analysisRelevantChange = !java.util.Objects.equals(previousContent, record.getContent())
+				|| !java.util.Objects.equals(previousDifficulty, blankToNull(record.getDifficulty()));
 		if (analysisRelevantChange) {
 			triggerAnalysis(record, userId);
 			publishIfPending(record, userId);
@@ -266,6 +268,10 @@ public class RecordService {
 		}
 
 		return toDetailResponse(record);
+	}
+
+	private static String blankToNull(String value) {
+		return value == null || value.isBlank() ? null : value;
 	}
 
 	@Transactional
