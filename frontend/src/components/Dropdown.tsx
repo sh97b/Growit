@@ -108,7 +108,8 @@ export function Dropdown<T extends string>({ value, options, onChange, extra, pi
             }}
             placeholder="찾기"
             aria-label={`${aria['aria-label']} 찾기`}
-            className="ui-field w-full pl-8"
+            style={{ paddingLeft: 38 }} // 아이콘(왼쪽 12px + 폭 14px) 뒤에 12px을 둔다. .ui-field의 padding이 유틸리티보다 우선해서 인라인으로 지정한다.
+            className="ui-field w-full"
           />
         </div>
       ) : null}
