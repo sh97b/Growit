@@ -247,7 +247,7 @@ class RecordAnalysisServiceTest {
 		service(enabledProperties()).analyze(current.getId(), 1L);
 
 		ActivityRecord result = activityRecordRepository.findById(current.getId()).orElseThrow();
-		assertThat(result.getAiAnalysis()).contains("\"promptVersion\":25").contains("\"model\":\"model\"");
+		assertThat(result.getAiAnalysis()).contains("\"promptVersion\":26").contains("\"model\":\"model\"");
 	}
 
 	@Test
@@ -759,9 +759,9 @@ class RecordAnalysisServiceTest {
 	}
 
 	@Test
-	void change_promptVersionIsTwentyFiveAndOldSingleSentenceResultsStillRead() {
+	void change_promptVersionIsTwentySixAndOldSingleSentenceResultsStillRead() {
 		ActivityRecord result = analyzeWithChange("전환을 이어 쳤어요.", "이어 간 게 멋져요.", true);
-		assertThat(result.getAiAnalysis()).contains("\"promptVersion\":25");
+		assertThat(result.getAiAnalysis()).contains("\"promptVersion\":26");
 
 		StoredAnalysis old = service(enabledProperties()).readJson("{\"title\":\"예전\",\"tags\":[],"
 				+ "\"relatedRecordIds\":[],\"change\":{\"text\":\"지난번엔 끊겼는데 오늘은 이어 쳤어요\",\"evidenceRecordId\":1},"
@@ -1584,7 +1584,7 @@ org.mockito.Mockito.clearInvocations(aiChatClient);
 		assertThat(old.change().resolvedCardKind()).isEqualTo("COMFORT");
 		StoredAnalysis fresh = service(enabledProperties()).readJson("{\"title\":\"연습\",\"tags\":[],"
 				+ "\"relatedRecordIds\":[],\"change\":{\"text\":null,\"support\":\"단서가 돼요\",\"evidenceRecordId\":1,\"cardKind\":\"STRENGTH\"},"
-				+ "\"promptVersion\":25,\"model\":\"m\"}");
+				+ "\"promptVersion\":26,\"model\":\"m\"}");
 		assertThat(fresh.change().resolvedCardKind()).isEqualTo("STRENGTH");
 	}
 
@@ -1909,17 +1909,51 @@ org.mockito.Mockito.clearInvocations(aiChatClient);
 			assertThat(RecordAnalysisService.RECORDING_ACT.matcher(ok).find()).as(ok).isFalse();
 		}
 
+		// 일부 문장만 어기면 그 문장만 버리고 나머지를 남긴다(재호출 없음)
+		ActivityRecord partial = t14Analyze(Feeling.NEUTRAL, CASE1, "어디가 늦는지 모르겠다", null, null,
+				cj(null, "어디가 늦는지 적으셨네요. 전환은 원래 느려요."));
+		assertThat(storedChangeOf(partial).support()).isEqualTo("전환은 원래 느려요.");
+		assertThat(logs).anyMatch(l -> l.contains("SUPPORT_SENTENCE_DROPPED"));
+		org.mockito.Mockito.verify(aiChatClient, org.mockito.Mockito.times(1)).complete(anyString(), anyString());
+
+		// 남은 문장이 없을 때만 재호출한다
+		org.mockito.Mockito.clearInvocations(aiChatClient);
 		ActivityRecord fixed = t14Analyze(Feeling.NEUTRAL, CASE1, "어디가 늦는지 모르겠다", null, null,
-				cj(null, "어디가 늦는지 적으셨네요. 전환은 원래 느려요."), cj(null, "전환은 처음엔 원래 늦어요. 천천히 해 봐요."));
+				cj(null, "어디가 늦는지 적으셨네요. 어제도 기록하셨고요."), cj(null, "전환은 처음엔 원래 늦어요. 천천히 해 봐요."));
 		assertThat(storedChangeOf(fixed).support()).isEqualTo("전환은 처음엔 원래 늦어요. 천천히 해 봐요.");
 		org.mockito.Mockito.verify(aiChatClient, org.mockito.Mockito.times(2)).complete(anyString(), anyString());
 
 		org.mockito.Mockito.clearInvocations(aiChatClient);
-		String bad = cj(null, "어디가 늦는지 적으셨네요. 전환은 원래 느려요.");
+		String bad = cj(null, "어디가 늦는지 적으셨네요. 어제도 기록하셨고요.");
 		ActivityRecord dropped = t14Analyze(Feeling.NEUTRAL, CASE1, "어디가 늦는지 모르겠다", null, null, bad);
 		assertThat(storedChangeOf(dropped)).isNull();
 		assertThat(dropped.getAiAnalysis()).contains("nextAction\":{");
 		assertThat(logs).anyMatch(l -> l.contains("STYLE_VIOLATION") && l.contains("rule=RECORDING_ACT"));
 		org.mockito.Mockito.verify(aiChatClient, org.mockito.Mockito.times(2)).complete(anyString(), anyString());
+	}
+
+	@Test
+	void fix5c_forbiddenSentenceIsDroppedAlone_andStateStemsMatchAnyForm() {
+		java.util.List<String> logs = captureLogs();
+		ActivityRecord result = t14Analyze(Feeling.NEUTRAL, CASE1, "어디가 늦는지 모르겠다", null, null,
+				cj(null, "전환이 늦는 건 이 단계에서 흔해요. 이대로 가면 도움이 될 거예요."));
+		assertThat(storedChangeOf(result).support()).isEqualTo("전환이 늦는 건 이 단계에서 흔해요.");
+		assertThat(logs).anyMatch(l -> l.contains("SUPPORT_SENTENCE_DROPPED") && l.contains("kept=1/2"));
+		assertThat(RecordAnalysisService.splitSentences("가요. 나요! 다요? 라요")).hasSize(4);
+
+		AnalysisRecordInput tired = new AnalysisRecordInput("d", "지치고 졸려서 4쪽만 읽었다", null, "평온", 5, 1L, "NEUTRAL", false);
+		assertThat(RecordAnalysisService.ungroundedState("지친 몸으로 4쪽을 읽으셨군요.", tired)).isNull();
+		assertThat(RecordAnalysisService.ungroundedState("졸리는 날이었군요.", tired)).isNull();
+		assertThat(RecordAnalysisService.ungroundedState("피곤한 날이었군요.", tired)).isEqualTo("피곤");
+	}
+
+	@Test
+	void fix5c_nextActionMinutesFollowTheTextAndTheOldFlowStillWorks() {
+		java.util.List<String> logs = captureLogs();
+		ActivityRecord r = analyzeSequence("기타", "코드 전환", CASE1, "어디가 늦는지 모르겠다", Feeling.NEUTRAL,
+				metaBody("{\"text\":null,\"support\":\"전환이 늦는 건 이 단계에서 흔해요. 천천히 가면 돼요.\",\"evidenceRecordId\":%ID%}",
+						metaAction("코드 전환을 10분 동안 천천히 쳐 봐요", 5)));
+		assertThat(r.getAiAnalysis()).contains("\"minutes\":10");
+		assertThat(logs).anyMatch(l -> l.contains("NEXT_ACTION_MINUTES_SYNCED"));
 	}
 }

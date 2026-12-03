@@ -72,6 +72,15 @@ class AnalysisEvalMainTest {
 				.isEmpty();
 	}
 
+	@Test
+	void autoChecks_flagRepeatQuestionFeelingNameSpellingAndMinutesMismatch() {
+		AnalysisRecordInput record = new AnalysisRecordInput("d", "전환을 15번 중 9번 쳤다", null, "답답함", 20, 1L, "HARD", false);
+		StoredAnalysis bad = new StoredAnalysis("t", List.of(), List.of(), new StoredChange(null, 1L,
+				"15번 연습한 건 답답함을 느끼는 부분이네요. 해 보는 건 어떨까요? 잘 바래요. 과정이에요.", "COMFORT"), null, null, 26, "m",
+				new StoredNextAction("10분 동안 천천히 쳐 봐요", 5, null, null, 1L), null);
+		assertThat(AnalysisEvalMain.autoChecks(bad, record)).contains("입력반복", "질문형어미", "감정이름인용", "맞춤법", "상투끝맺음", "분불일치");
+	}
+
 	private StoredAnalysis analysis(String support) {
 		return new StoredAnalysis("t", List.of(), List.of(), new StoredChange(null, 1L, support, "COMFORT"), null, null, 25, "m", null, null);
 	}

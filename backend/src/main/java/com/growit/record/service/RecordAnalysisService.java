@@ -49,6 +49,7 @@ public class RecordAnalysisService {
 	private static final int NEXT_ACTION_TEXT_MAX = 80;
 	private static final int NEXT_ACTION_MIN_MINUTES = 5;
 	private static final int NEXT_ACTION_MAX_MINUTES = 10;
+	private static final java.util.regex.Pattern TEXT_MINUTES = java.util.regex.Pattern.compile("(?<!\\d)(\\d{1,2})\\s?분");
 	/**
 	 * 접근 제한자를 package-private으로 완화함(E1 AI 품질 평가 하네스가 같은 패키지의 테스트에서 재사용).
 	 * "잘했", "훌륭", "대단"은 뺐다 — 과정에 대한 구체적인 인정·응원은 허용하고, 근거 없는 일반 칭찬이 되지 않게
@@ -88,7 +89,7 @@ public class RecordAnalysisService {
 	static final String STYLE_DANI = "DANI";
 	/** change가 연습 대상이 바뀐 것을 변화처럼 말하는 전환 서술(T13). 대상이 매일 다른 것은 발전이 아니다. */
 	public static final java.util.regex.Pattern TARGET_SWITCH = java.util.regex.Pattern.compile(
-			"(대상|곡|코드|주제|종목|동작|구간)(이|가)? ?(바뀌|달라졌|옮겨|넘어갔)|바뀌었군요|에서 .{1,12}(으)?로 (바뀌|옮겨|넘어)|이번에는 .{1,15}(를|을) 하셨군요");
+			"(대상|곡|코드|주제|종목|동작|구간)(이|가)? ?(바뀌|달라졌|옮겨|넘어갔)|바뀌었군요|에서 .{1,12}(으)?로 (바뀌|옮겨|넘어)|이번에는 .{1,15}(를|을) 하셨군요|에서 [^.]{1,24}에서 ");
 	static final String TARGET_SWITCH_CORRECTION = "대상이 바뀐 것은 변화가 아니다. 같은 기준으로 비교되는 사실만 쓰고 없으면 change=null";
 	private static final java.util.regex.Pattern SMALL_NUMBER = java.util.regex.Pattern.compile(
 			"(?<!\\d)\\d{1,2}(?!\\d)|(?:두|세|다섯|여섯|일곱|여덟|아홉|열|스무|스물)(?=\\s?(?:번|개|쪽|분|곡|줄|세트|문장|바퀴|명|장|곳|가지))");
@@ -137,6 +138,7 @@ public class RecordAnalysisService {
 	static final int RECENT_CARD_LIMIT = 5;
 	static final int AVOID_PHRASE_LIMIT = 12;
 	static final int PHRASE_WORDS = 4;
+	static final String NEXT_ACTION_NO_INPUT_CORRECTION = "nextAction이 이 기록의 낱말(활동·막힌 점·내용)을 하나도 쓰지 않았어요. 이 기록에 나온 말로 작은 행동 하나를 써요";
 	static final String NEXT_ACTION_MISSING_CORRECTION = "nextAction이 없어요. 이 기록에서만 나올 수 있는 5~10분짜리 작은 행동 하나를 채워요(위로형이면 같은 활동을 더 짧게)";
 	/** 간이 어미·조사 제거용(긴 것부터). 의미 단어 비교에만 쓴다. */
 	private static final List<String> TOKEN_ENDINGS = List.of("하셨군요", "으셨군요", "셨군요", "했군요", "이에요", "예요", "했어요", "였어요",
@@ -145,7 +147,7 @@ public class RecordAnalysisService {
 	private static final java.util.regex.Pattern DIGITS = java.util.regex.Pattern.compile("\\d+");
 	private static final String PROMPT_RESOURCE_NAME = "record-analysis-system.txt";
 	/** prompts/record-analysis-system.txt의 내용을 바꿀 때마다 올린다. 저장된 결과가 어떤 지시문으로 만들어졌는지 추적하기 위해서다. */
-	static final int PROMPT_VERSION = 25;
+	static final int PROMPT_VERSION = 26;
 
 	private final ActivityRecordRepository activityRecordRepository;
 	private final HobbyRepository hobbyRepository;
@@ -259,7 +261,7 @@ public class RecordAnalysisService {
 				input.recordId(), input.corpus(), input.roadmapItemIds(), input.payload().record(),
 				input.payload().hobby(), historyTextOf(input), repeatOf(input));
 		if (outcome.supportIssue() != null || outcome.textIssue() != null || outcome.nextActionMeta() != null
-				|| outcome.styleRule() != null || outcome.analysis().nextAction() == null) {
+				|| outcome.styleRule() != null || outcome.analysis().nextAction() == null || outcome.nextActionSoft() != null) {
 			outcome = retryForSupport(caller, systemPrompt, input, outcome);
 		}
 		if (outcome.styleRule() != null && outcome.supportIssue() == null) {
@@ -311,6 +313,9 @@ public class RecordAnalysisService {
 			// 카드 종류와 상관없이 다음에 해 볼 일은 항상 있어야 하므로 비어 있으면 같은 재호출에서 함께 채우게 한다.
 			reasons.add(NEXT_ACTION_MISSING_CORRECTION);
 		}
+		if (first.nextActionSoft() != null && first.analysis().nextAction() != null) {
+			reasons.add(NEXT_ACTION_NO_INPUT_CORRECTION);
+		}
 		boolean nextActionOnly = !contentIssue && first.styleRule() == null;
 		String reason = String.join("; ", reasons);
 		String target = first.supportIssue() == null && first.textIssue() != null ? "change" : contentIssue ? "support" : first.styleRule() != null ? "change·support" : "nextAction";
@@ -351,7 +356,15 @@ public class RecordAnalysisService {
 		StoredNextAction next;
 		String meta;
 		String drop;
-		if (first.analysis().nextAction() != null) {
+		String soft = null;
+		if (first.analysis().nextAction() != null && first.nextActionSoft() != null && second.analysis().nextAction() != null
+				&& second.nextActionSoft() == null) {
+			// 첫 제안이 기록에 없는 낱말만 썼고 재호출 제안은 고쳐졌으면 재호출 쪽을 쓴다.
+			next = second.analysis().nextAction();
+			meta = null;
+			drop = null;
+		} else if (first.analysis().nextAction() != null) {
+			soft = first.nextActionSoft();
 			next = first.analysis().nextAction();
 			meta = null;
 			drop = null;
@@ -368,13 +381,13 @@ public class RecordAnalysisService {
 		StoredAnalysis merged = new StoredAnalysis(a.title(), a.tags(), a.relatedRecordIds(), a.change(), a.tagsFeedback(),
 				a.changeFeedback(), a.promptVersion(), a.model(), next, a.roadmapSuggestion());
 		return new ValidationOutcome(merged, chosen.supportIssue(), chosen.evidenceId(), chosen.overpraise(),
-				chosen.textIssue(), meta, chosen.styleRule(), drop, chosen.changeDrop());
+				chosen.textIssue(), meta, chosen.styleRule(), drop, chosen.changeDrop(), soft);
 	}
 
 	private ValidationOutcome acceptedWithOverpraise(ValidationOutcome outcome, AnalysisInput input) {
 		log.warn("SUPPORT_OVERPRAISE recordId={} achievement={}", input.recordId(), input.payload().record().achievement());
 		return new ValidationOutcome(outcome.analysis(), null, outcome.evidenceId(), false, null, outcome.nextActionMeta(),
-				outcome.styleRule(), outcome.nextActionDrop(), outcome.changeDrop());
+				outcome.styleRule(), outcome.nextActionDrop(), outcome.changeDrop(), outcome.nextActionSoft());
 	}
 
 	/**
@@ -405,7 +418,7 @@ public class RecordAnalysisService {
 	/** supportIssue가 null이 아니면 support가 규칙을 어긴 것이다(evidenceId는 그때 기본 문장을 붙일 근거 기록). */
 	private record ValidationOutcome(StoredAnalysis analysis, String supportIssue, Long evidenceId,
 			boolean overpraise, String textIssue, String nextActionMeta, String styleRule, String nextActionDrop,
-			String changeDrop) {
+			String changeDrop, String nextActionSoft) {
 	}
 
 	/**
@@ -667,10 +680,13 @@ public class RecordAnalysisService {
 		// nextAction이 이상해도 나머지 결과는 살린다(전체 실패 금지).
 		lastNextActionMeta.remove();
 		lastNextActionDrop.remove();
+		lastNextActionSoft.remove();
 		StoredNextAction nextAction = sanitizeNextAction(node.path("nextAction"), nextActionEvidenceIds, corpus,
 				recordId, record, hobby);
 		String nextActionMeta = lastNextActionMeta.get();
 		String nextActionDrop = nextAction == null ? lastNextActionDrop.get() : null;
+		String nextActionSoft = nextAction == null ? null : lastNextActionSoft.get();
+		lastNextActionSoft.remove();
 		lastNextActionMeta.remove();
 		lastNextActionDrop.remove();
 
@@ -680,7 +696,7 @@ public class RecordAnalysisService {
 				PROMPT_VERSION, model, nextAction, suggestion);
 		return new ValidationOutcome(analysis, changeOutcome.supportIssue(), changeOutcome.evidenceId(),
 				changeOutcome.overpraise(), changeOutcome.textIssue(), nextActionMeta, changeOutcome.styleRule(), nextActionDrop,
-				changeDrop);
+				changeDrop, nextActionSoft);
 	}
 
 	/** 입력으로 준 미완료 항목의 id만 받는다(남의 것·이미 체크한 것·지어낸 id는 버린다). 자동 체크는 하지 않는다. */
@@ -789,7 +805,7 @@ public class RecordAnalysisService {
 			lastChangeDrop.set(textDropCode != null ? "DROPPED_" + textDropCode : "AI_NULL");
 		}
 		JsonNode supportNode = changeNode.path("support");
-		String support = sanitizeChangeField(supportNode, "support", SUPPORT_TEXT_MAX, recordId, true, record, corpus);
+		String support = sanitizeSupport(supportNode, recordId, record, corpus);
 		String supportCode = lastFieldCode.get();
 		String supportIssue = null;
 		if (support != null && repeat != null
@@ -922,6 +938,9 @@ public class RecordAnalysisService {
 	/** 직전 sanitizeNextAction이 nextAction을 버린 이유(MISSING·RANGE·META 등). NEXT_ACTION_MISSING 로그의 cause에 쓴다. */
 	private final ThreadLocal<String> lastNextActionDrop = new ThreadLocal<>();
 
+	/** 직전 sanitizeNextAction이 통과시켰지만 기록에 없는 낱말(NO_INPUT_WORD)만 쓴 제안이면 그 이유. 단일 재호출에 한 번 싣는다. */
+	private final ThreadLocal<String> lastNextActionSoft = new ThreadLocal<>();
+
 	/**
 	 * 하드 규칙(위반하면 null을 주고 재호출 대상): 형식·길이·금지어·대상 전환 서술(change)·기록에 없는 숫자·재진술(support).
 	 * 그 밖의 말투·인정 규칙은 소프트라서 STYLE_SOFT 로그만 남기고 글은 그대로 통과시킨다.
@@ -984,6 +1003,55 @@ public class RecordAnalysisService {
 			softRule(recordId, field, "UNGROUNDED");
 		}
 		return value;
+	}
+
+	/**
+	 * support는 문장마다 따로 검사해 위반한 문장만 버리고 나머지는 남긴다(한 문장 때문에 코멘트 전체가 사라지지 않게).
+	 * 남은 문장이 없을 때만 null이고, 그때는 첫 위반 이유가 재호출 교정에 쓰인다. 길이 한도는 전체 기준이다.
+	 */
+	private String sanitizeSupport(JsonNode node, Long recordId, AnalysisRecordInput record, String corpus) {
+		if (!node.isTextual() || node.asText().trim().length() > SUPPORT_TEXT_MAX) {
+			return sanitizeChangeField(node, "support", SUPPORT_TEXT_MAX, recordId, true, record, corpus);
+		}
+		List<String> sentences = splitSentences(node.asText().trim());
+		if (sentences.size() < 2) {
+			return sanitizeChangeField(node, "support", SUPPORT_TEXT_MAX, recordId, true, record, corpus);
+		}
+		List<String> kept = new ArrayList<>();
+		String firstCode = null;
+		String firstReason = null;
+		for (String sentence : sentences) {
+			String ok = sanitizeChangeField(com.fasterxml.jackson.databind.node.TextNode.valueOf(sentence), "support",
+					SUPPORT_TEXT_MAX, recordId, true, record, corpus);
+			if (ok != null) {
+				kept.add(ok);
+			} else if (firstCode == null) {
+				firstCode = lastFieldCode.get();
+				firstReason = lastDropReason.get();
+			}
+		}
+		if (kept.isEmpty()) {
+			lastFieldCode.set(firstCode);
+			lastDropReason.set(firstReason);
+			return null;
+		}
+		if (kept.size() < sentences.size()) {
+			log.warn("SUPPORT_SENTENCE_DROPPED recordId={} kept={}/{} firstRule={}", recordId, kept.size(), sentences.size(), firstCode);
+		}
+		lastFieldCode.remove();
+		lastDropReason.remove();
+		return String.join(" ", kept);
+	}
+
+	/** 마침표·물음표·느낌표 뒤(공백 또는 끝)에서 문장을 자른다. 구두점은 문장에 남긴다. */
+	static List<String> splitSentences(String text) {
+		List<String> result = new ArrayList<>();
+		for (String part : text.split("(?<=[.!?。])\\s+")) {
+			if (!part.isBlank()) {
+				result.add(part.trim());
+			}
+		}
+		return result;
 	}
 
 	private void softRule(Long recordId, String field, String rule) {
@@ -1164,6 +1232,15 @@ public class RecordAnalysisService {
 		// reason은 부가 설명이라 없거나 비어 있어도 카드는 살린다(화면은 reason 없이 분만 보여 준다).
 		String reason = reasonNode.isTextual() ? reasonNode.asText().trim() : "";
 		int minutes = minutesNode.asInt();
+		java.util.regex.Matcher said = TEXT_MINUTES.matcher(text);
+		if (said.find()) {
+			// 글에 적힌 "N분"과 minutes 값이 다르면 글을 기준으로 맞춘다(재호출 없이 보정).
+			int stated = Integer.parseInt(said.group(1));
+			if (stated != minutes && stated >= NEXT_ACTION_MIN_MINUTES && stated <= NEXT_ACTION_MAX_MINUTES) {
+				log.info("NEXT_ACTION_MINUTES_SYNCED recordId={}", recordId);
+				minutes = stated;
+			}
+		}
 		if (minutes < NEXT_ACTION_MIN_MINUTES || minutes > NEXT_ACTION_MAX_MINUTES) {
 			return dropped(recordId, "RANGE", actionNode);
 		}
@@ -1214,6 +1291,9 @@ public class RecordAnalysisService {
 					return dropped(recordId, soft, actionNode);
 				}
 				log.warn("NEXT_ACTION_SOFT recordId={} reason={} raw={}", recordId, soft, rawOf(actionNode));
+				if ("NO_INPUT_WORD".equals(soft)) {
+					lastNextActionSoft.set(soft);
+				}
 			}
 		}
 		return new StoredNextAction(text, minutes, null, reason.isEmpty() ? null : reason, evidenceId);
@@ -1369,9 +1449,9 @@ public class RecordAnalysisService {
 	static final String STYLE_RECORDING_ACT = "RECORDING_ACT";
 	static final String RECORDING_ACT_CORRECTION = "기록하는 행동(적다·기록하다·남기다·쓰다)을 말하지 않고 활동과 그 결과에 대해서만 말해요";
 	/** 상태를 단정하는 낱말 묶음. 한 묶음 안의 어느 낱말이든 기록 글에 있어야 그 묶음의 낱말을 문장에 쓸 수 있다. */
-	static final List<List<String>> STATE_GROUPS = List.of(List.of("힘든", "힘들"), List.of("피곤"),
-			List.of("지친", "지쳐", "지침", "지쳤"), List.of("막막"), List.of("졸린", "졸려", "졸렸", "졸림"), List.of("고생한"),
-			List.of("버거"));
+	static final List<List<String>> STATE_GROUPS = List.of(List.of("힘든", "힘들", "힘드"), List.of("피곤"),
+			List.of("지치", "지친", "지쳐", "지침", "지쳤"), List.of("막막"), List.of("졸린", "졸려", "졸렸", "졸림", "졸리", "졸음"),
+			List.of("고생한"), List.of("버거"));
 	static final String UNGROUNDED_STATE_CORRECTION = "기록 글에 없는 상태(힘든·피곤·지친·막막·졸린 등)를 단정했어요. 사용자가 적은 낱말만 쓰고, 감정 이름에서 힘든 날이었다고 넓히지 않아요";
 
 	/** 문장이 기록 글(내용·막힌 점·나아진 점)과 감정 이름에 없는 상태 낱말을 쓰면 그 낱말을 준다. 감정 방향은 근거가 아니다. */

@@ -31,7 +31,11 @@ public final class AnalysisEvalMain {
 	static final int RUNS_PER_SCENARIO = 2;
 	/** 어떤 기록에 붙여도 말이 되는 끝맺음 의심 낱말(점검용). */
 	static final List<String> BOILERPLATE = List.of("꾸준히", "수고하셨", "수고했", "잘하고 계", "잘하고 있", "이어 가는 과정", "이어 가고 있",
-			"응원해요", "화이팅", "파이팅", "고생하셨");
+			"응원해요", "화이팅", "파이팅", "고생하셨", "과정이에요", "첫걸음", "도움이 될 거예요");
+	private static final List<String> MISSPELLINGS = List.of("바래요", "됬", "안되요", "몇일", "웬지", "어떻해");
+	private static final java.util.regex.Pattern QUESTION_ENDING = java.util.regex.Pattern.compile("(어떨까요|볼까요|할까요|까요\\?|\\?)");
+	private static final List<String> FEELING_WORDS = List.of("답답함", "뿌듯함", "개운함", "잘 모르겠");
+	private static final java.util.regex.Pattern TEXT_MINUTES = java.util.regex.Pattern.compile("(?<!\\d)(\\d{1,2})\\s?분");
 	private static final List<String> LOG_KEYWORDS = List.of("CHANGE_DROPPED", "NARRATION", "REPEAT_PHRASE", "STYLE_VIOLATION",
 			"UNGROUNDED_STATE", "RECORDING_ACT", "NEXT_ACTION");
 
@@ -141,6 +145,10 @@ public final class AnalysisEvalMain {
 					}
 					StoredChange change = analysis.change();
 					String support = change == null ? null : change.support();
+					Rec shown = built.shown();
+					out.println("  입력   : " + shown.date() + " / " + step.hobby() + " / " + shown.minutes() + "분 / 막힌 점="
+							+ nullToDash(shown.difficulty()) + " / 나아진 점=" + nullToDash(shown.improvement()) + " / 감정="
+							+ built.record().feeling() + " / 내용=" + shown.content());
 					out.println("  change : " + (change == null ? "-" : change.text()));
 					out.println("  support: " + (support == null ? "-" : support + " (" + support.length() + "자)"));
 					StoredNextAction next = analysis.nextAction();
@@ -169,7 +177,8 @@ public final class AnalysisEvalMain {
 		}
 		out.println();
 		out.println("== 자동 점검 요약 (총 " + total + "회, 오류 " + errors + "회) ==");
-		for (String flag : List.of("길이>100", "기록행위", "격식체", "숫자나열", "상태단정", "상투끝맺음")) {
+		for (String flag : List.of("길이>100", "기록행위", "격식체", "숫자나열", "입력반복", "질문형어미", "감정이름인용", "상태단정",
+				"상투끝맺음", "맞춤법", "분불일치")) {
 			out.println("  " + flag + ": " + flagCounts.getOrDefault(flag, 0) + "회");
 		}
 		out.println("  카드 없음: " + noCard + "회 (" + (total == 0 ? 0 : Math.round(noCard * 100.0 / total)) + "%)");
@@ -179,7 +188,7 @@ public final class AnalysisEvalMain {
 	/** 호출 연결부가 현재 단계의 입력을 읽기 위한 값(한 번에 한 단계만 돈다). */
 	private static AnalysisPayload currentPayload;
 
-	record Built(AnalysisInput input, AnalysisRecordInput record, long nextId) {
+	record Built(AnalysisInput input, AnalysisRecordInput record, long nextId, Rec shown) {
 	}
 
 	static Built build(Step step, long startId, List<Set<String>> recentCards) {
@@ -218,7 +227,7 @@ public final class AnalysisEvalMain {
 				context, null, RecordAnalysisService.avoidPhrasesOf(recentCards));
 		AnalysisInput input = new AnalysisInput(payload, allowed, currentId, corpus.toString(), Set.of(),
 				new ArrayList<>(recentCards));
-		return new Built(input, record, id);
+		return new Built(input, record, id, c);
 	}
 
 	/** 자동 점검: 코멘트(support)와 달라진 점(text)에서 의심스러운 것을 이름으로 돌려준다. */
@@ -250,6 +259,32 @@ public final class AnalysisEvalMain {
 		if (numbers.size() >= 3) {
 			flags.add("숫자나열");
 		}
+		String compact = support.replaceAll("\\s+", "");
+		String sourceCompact = (nullToEmpty(record.content()) + nullToEmpty(record.difficulty()) + record.allNotesText())
+				.replaceAll("\\s+", "");
+		boolean repeated = !numbers.isEmpty();
+		for (int i = 0; !repeated && i + 6 <= compact.length(); i++) {
+			repeated = sourceCompact.contains(compact.substring(i, i + 6));
+		}
+		if (repeated) {
+			flags.add("입력반복");
+		}
+		if (QUESTION_ENDING.matcher(support).find()) {
+			flags.add("질문형어미");
+		}
+		if (FEELING_WORDS.stream().anyMatch(support::contains)) {
+			flags.add("감정이름인용");
+		}
+		if (MISSPELLINGS.stream().anyMatch(w -> support.contains(w) || text.contains(w))) {
+			flags.add("맞춤법");
+		}
+		StoredNextAction action = analysis.nextAction();
+		if (action != null) {
+			Matcher said = TEXT_MINUTES.matcher(action.text());
+			if (said.find() && Integer.parseInt(said.group(1)) != action.minutes()) {
+				flags.add("분불일치");
+			}
+		}
 		if (RecordAnalysisService.ungroundedState(support + " " + text, record) != null) {
 			flags.add("상태단정");
 		}
@@ -257,6 +292,10 @@ public final class AnalysisEvalMain {
 			flags.add("상투끝맺음");
 		}
 		return flags;
+	}
+
+	private static String nullToDash(String value) {
+		return value == null || value.isBlank() ? "-" : value;
 	}
 
 	static List<Scenario> scenarios() {
