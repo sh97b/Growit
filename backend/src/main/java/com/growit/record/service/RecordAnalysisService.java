@@ -45,7 +45,7 @@ public class RecordAnalysisService {
 	private static final int TAGS_MAX_COUNT = 3;
 	private static final int RELATED_MAX_COUNT = 2;
 	private static final int CHANGE_TEXT_MAX = 90;
-	private static final int SUPPORT_TEXT_MAX = 80;
+	private static final int SUPPORT_TEXT_MAX = 150;
 	private static final int NEXT_ACTION_TEXT_MAX = 80;
 	private static final int NEXT_ACTION_MIN_MINUTES = 5;
 	private static final int NEXT_ACTION_MAX_MINUTES = 10;
@@ -71,13 +71,6 @@ public class RecordAnalysisService {
 	private static final int NEXT_ACTION_REASON_TARGET = 40;
 	/** 강한 칭찬 어간(변형 어미도 잡는다: 해내셨군요, 대단한 걸음이에요). 어려움을 넘겼거나 새로 해 본 일, 뚜렷한 진전이 있을 때만 어울려, 평범한 기록에서는 과한 칭찬으로 본다. */
 	static final List<String> WARM_STRONG = List.of("멋져", "대단", "해내", "해냈", "자랑스러", "잘하셨", "잘했", "장해", "큰 걸음", "큰 진전", "박수");
-	/** 성취형 support에 하나는 있어야 하는 직접 인정 어간. "자랑스러워할 만해요"처럼 간접적인 표현은 칭찬으로 안 읽혀 뺐다. */
-	static final List<String> ACHIEVEMENT_RECOGNITION = List.of("멋져", "대단", "해내", "해냈", "잘하셨", "잘했", "박수");
-	/** 위로형(힘든 날) support에 하나는 있어야 하는 어간: 그 정도도 괜찮다·충분하다고 알아주는 말. */
-	static final List<String> COMFORT_REQUIRED = List.of("괜찮", "충분", "고생", "애쓰", "애썼", "수고");
-	/** 위로형 support에 쓰면 안 되는 칭찬·평가형 어간. */
-	static final List<String> COMFORT_FORBIDDEN = List.of("멋져", "대단", "자랑스러", "좋아 보", "좋은 흐름", "좋은 시작", "잘하셨", "잘했", "훌륭");
-	static final String COMFORT_CORRECTION = "힘든 날의 기록이므로 칭찬·평가 대신 그 정도도 괜찮다·충분하다고 알아주는 말(괜찮아요, 충분해요, 고생하셨어요)로 써요";
 	/** 부드러운 따뜻한 표현의 어간(공감·가벼운 인정). 평범한 기록에도 쓸 수 있다. */
 	static final List<String> WARM_SOFT = List.of("수고", "고생", "애쓰", "애썼", "괜찮", "충분", "응원", "다행", "좋았겠", "좋아 보",
 			"편안했겠", "좋은 시작", "좋은 흐름", "이어 가");
@@ -103,8 +96,6 @@ public class RecordAnalysisService {
 	static final List<String> OVERCOME_PHRASES = List.of("막혔던", "안 되던", "못 하던", "어렵던", "드디어", "처음으로", "마침내", "결국");
 	/** 이 말(어간)은 이번 기록 본문·막힌 점에 있을 때만 support·change에 쓸 수 있다(기록에 없는 행동·정도를 덧붙이지 않게). */
 	static final List<String> UNGROUNDED_STEMS = List.of("집중", "열심히", "꾸준", "최선", "끝까지");
-	/** 성취형 기록의 support에 강한 인정이 하나도 없을 때 재호출에 붙이는 교정 문구. */
-	static final String ACHIEVEMENT_CORRECTION = "성취한 기록이므로 구체적 사실을 짚는 같은 문장 안에서 \"~다니 대단해요\", \"해내셨군요\", \"멋져요\" 같은 직접 인정을 자연스럽게 한 번 써요";
 	private static final String UNGROUNDED_PREFIX = "기록에 없는 말";
 	/** nextAction이 활동에 딸린 부가 작업(메모·정리 등)을 권할 때의 낱말. 이번 기록·분야 이름·목표에 같은 어간이 있으면 통과한다. */
 	static final List<String> NEXT_ACTION_META_WORDS = List.of("메모", "정리", "요약", "복습", "기록해", "적어", "노트", "일기", "계획",
@@ -117,21 +108,14 @@ public class RecordAnalysisService {
 	private static final List<String> LOW_CONDITION_WORDS = List.of("피곤", "졸", "바쁘", "시간 부족", "시간이 부족", "시간이 없");
 	static final String NEXT_ACTION_META_CORRECTION = "부가 작업(메모·정리·요약·기록·계획·사진·녹음 등) 대신 같은 활동을 더 작게·가볍게 다시 하는 행동 하나로 써요";
 	/** 평범한 기록(어려움 없음, 감정이 힘듦 아님)의 support가 강한 칭찬을 쓸 때 재호출에 붙이는 교정 문구. */
-	static final String OVERPRAISE_CORRECTION = "평범한 기록이므로 강한 칭찬 대신 공감이나 가벼운 인정 한 문장으로 써요";
 	/** 보고서처럼 관찰하는 문체. support와 change 모두에서 막는다. */
 	static final List<String> REPORT_STYLE_PHRASES = List.of("알 수 있어요", "알 수 있습니다", "주목해요", "기억해요", "느껴져요",
 			"잘 드러", "과정이 보여", "점이에요", "기록이에요", "보여요");
-	static final String FALLBACK_SUPPORT_HARD = "힘든 날에도 기록을 남기셨군요. 오늘은 이걸로 충분해요. 고생하셨어요.";
 	/** 카드 종류(T14). NONE은 카드를 만들지 않는 경우라 change를 저장하지 않는다. */
 	static final String CARD_COMPARE = "COMPARE";
-	static final String CARD_STRENGTH = "STRENGTH";
 	static final String CARD_COMFORT = "COMFORT";
-	static final String CARD_NONE = "NONE";
 	/** 하드 규칙: 기록에 없는 숫자(change·support 문장). 한·두(1·2)는 낱말로 흔히 쓰여 검사하지 않는다. */
 	static final String NUMBER_CORRECTION = "기록에 없는 숫자를 썼어요. 기록에 적힌 숫자만 써요";
-	/** 하드 규칙: 기록을 읽어 주기만 하는 문장(RESTATE). */
-	static final String RESTATE_CORRECTION = "기록에 적힌 사실을 읽어 주기만 했어요. 기록에서 관찰되는 선택·습관 중 잘한 것 하나를 골라 왜 도움이 되는지 말하고, 해당하는 것이 없으면 change를 null로 해요";
-	static final String STYLE_RESTATE = "RESTATE";
 	/** 해석 표지: 기록에 없는 의미(도움·이유·방법)를 보태는 낱말. 하나라도 있으면 되풀이가 아니다. */
 	static final List<String> INTERPRETATION_MARKERS = List.of("덕분", "단서", "도움", "때문", "위해", "비교하기 쉬", "이어 가면", "방법",
 			"방식", "선택", "습관", "점이 좋");
@@ -153,8 +137,6 @@ public class RecordAnalysisService {
 	static final int RECENT_CARD_LIMIT = 5;
 	static final int AVOID_PHRASE_LIMIT = 12;
 	static final int PHRASE_WORDS = 4;
-	/** 약한 재진술(RESTATE_WEAK)에서 세는 해석 표지. */
-	static final List<String> WEAK_RESTATE_MARKERS = List.of("단서", "도움", "때문", "위해", "비교하기 쉬", "방법", "방식", "선택", "습관");
 	static final String NEXT_ACTION_MISSING_CORRECTION = "nextAction이 없어요. 이 기록에서만 나올 수 있는 5~10분짜리 작은 행동 하나를 채워요(위로형이면 같은 활동을 더 짧게)";
 	/** 간이 어미·조사 제거용(긴 것부터). 의미 단어 비교에만 쓴다. */
 	private static final List<String> TOKEN_ENDINGS = List.of("하셨군요", "으셨군요", "셨군요", "했군요", "이에요", "예요", "했어요", "였어요",
@@ -163,7 +145,7 @@ public class RecordAnalysisService {
 	private static final java.util.regex.Pattern DIGITS = java.util.regex.Pattern.compile("\\d+");
 	private static final String PROMPT_RESOURCE_NAME = "record-analysis-system.txt";
 	/** prompts/record-analysis-system.txt의 내용을 바꿀 때마다 올린다. 저장된 결과가 어떤 지시문으로 만들어졌는지 추적하기 위해서다. */
-	static final int PROMPT_VERSION = 23;
+	static final int PROMPT_VERSION = 24;
 
 	private final ActivityRecordRepository activityRecordRepository;
 	private final HobbyRepository hobbyRepository;
@@ -271,10 +253,6 @@ public class RecordAnalysisService {
 				log.warn("NEXT_ACTION_MISSING recordId={} cause={}", input.recordId(), cause);
 			}
 			analysis = outcome.supportIssue() == null ? outcome.analysis() : withFallbackSupport(outcome, input);
-			if (analysis.change() == null && isComfort(input.payload().record())) {
-				// 위로형은 카드를 비워 두지 않는다(AI가 change를 비웠을 때도 알아주는 말만 붙인다).
-				analysis = withComfortFallback(analysis, input);
-			}
 			if (analysis.change() == null || analysis.change().text() == null) {
 				String drop = outcome.changeDrop();
 				String cause = input.payload().context().isFirstRecord() && (drop == null || "AI_NULL".equals(drop))
@@ -387,29 +365,15 @@ public class RecordAnalysisService {
 	}
 
 	/**
-	 * 재호출 뒤에도 support가 하드 규칙을 어겼을 때. 위로형만 대체 문장을 쓰고, 그 밖에는 일반 대체 문장 없이 support를 버린다
+	 * 재호출 뒤에도 support가 안전 규칙을 어겼을 때. 대체 문장 없이 support를 버린다
 	 * (달라진 점 text가 있으면 그것만 남기고, 없으면 카드를 만들지 않는다).
 	 */
 	private StoredAnalysis withFallbackSupport(ValidationOutcome outcome, AnalysisInput input) {
-		AnalysisRecordInput record = input.payload().record();
 		StoredAnalysis a = outcome.analysis();
 		String text = a.change() == null ? null : a.change().text();
 		Long evidence = outcome.evidenceId() != null ? outcome.evidenceId() : input.recordId();
-		StoredChange change;
-		if (isComfort(record)) {
-			log.warn("SUPPORT_FALLBACK recordId={} reason=COMFORT issue={}", input.recordId(), outcome.supportIssue());
-			change = new StoredChange(text, evidence, FALLBACK_SUPPORT_HARD, text != null ? CARD_COMPARE : CARD_COMFORT);
-		} else {
-			log.warn("SUPPORT_FALLBACK recordId={} reason=NONE", input.recordId());
-			change = text != null ? new StoredChange(text, evidence, null, CARD_COMPARE) : null;
-		}
-		return new StoredAnalysis(a.title(), a.tags(), a.relatedRecordIds(), change, a.tagsFeedback(),
-				a.changeFeedback(), a.promptVersion(), a.model(), a.nextAction(), a.roadmapSuggestion());
-	}
-
-	private StoredAnalysis withComfortFallback(StoredAnalysis a, AnalysisInput input) {
-		log.warn("SUPPORT_FALLBACK recordId={} reason=COMFORT issue=NO_CARD", input.recordId());
-		StoredChange change = new StoredChange(null, input.recordId(), FALLBACK_SUPPORT_HARD, CARD_COMFORT);
+		log.warn("SUPPORT_FALLBACK recordId={} reason=NONE", input.recordId());
+		StoredChange change = text != null ? new StoredChange(text, evidence, null, CARD_COMPARE) : null;
 		return new StoredAnalysis(a.title(), a.tags(), a.relatedRecordIds(), change, a.tagsFeedback(),
 				a.changeFeedback(), a.promptVersion(), a.model(), a.nextAction(), a.roadmapSuggestion());
 	}
@@ -532,7 +496,7 @@ public class RecordAnalysisService {
 			}
 			try {
 				StoredChange change = readJson(previous.getAiAnalysis()).change();
-				if (change == null || CARD_COMFORT.equals(change.resolvedCardKind())) {
+				if (change == null) {
 					continue;
 				}
 				Set<String> phrases = new LinkedHashSet<>(fourWordPhrases(change.text()));
@@ -665,21 +629,6 @@ public class RecordAnalysisService {
 		return !changeExpression && PARALLEL_CLAUSES.matcher(text + " ").find();
 	}
 
-	/** 약한 재진술: 해석 표지가 한 번뿐이고 의미 단어의 70% 이상이 이번 기록에 이미 있다(로그만 남긴다). */
-	static boolean restatesWeakly(String support, AnalysisRecordInput record) {
-		long markers = WEAK_RESTATE_MARKERS.stream().mapToLong(m -> countOf(support, m)).sum();
-		if (markers != 1) {
-			return false;
-		}
-		String source = (record.content() == null ? "" : record.content()) + " " + record.allNotesText();
-		List<String> tokens = meaningTokens(support);
-		if (tokens.size() < 3) {
-			return false;
-		}
-		long inRecord = tokens.stream().filter(source::contains).count();
-		return inRecord * 10 >= tokens.size() * 7L;
-	}
-
 	/** historyText가 null이면 "이전 기록과 실제 비교했는지" 검사를 건너뛴다(입력 전문이 없는 호출). */
 	private ValidationOutcome validateOutcome(String rawJson, Set<Long> allowedHistoryIds, String model,
 			Long recordId, String corpus, Set<Long> roadmapItemIds, AnalysisRecordInput record,
@@ -787,8 +736,7 @@ public class RecordAnalysisService {
 	}
 
 	private static boolean isHardCode(String code) {
-		return STRENGTH_NO_ANCHOR.equals(code) || STYLE_REPEAT_PHRASE.equals(code) || "FORBIDDEN".equals(code) || "LENGTH".equals(code) || "NUMBER".equals(code) || "TARGET_SWITCH".equals(code)
-				|| STYLE_RESTATE.equals(code);
+		return STYLE_UNGROUNDED_STATE.equals(code) || STYLE_REPEAT_PHRASE.equals(code) || "FORBIDDEN".equals(code) || "LENGTH".equals(code) || "NUMBER".equals(code) || "TARGET_SWITCH".equals(code);
 	}
 
 	private ChangeOutcome sanitizeChange(JsonNode changeNode, Set<Long> allowedIds, Long recordId,
@@ -831,7 +779,7 @@ public class RecordAnalysisService {
 		String support = sanitizeChangeField(supportNode, "support", SUPPORT_TEXT_MAX, recordId, true, record, corpus);
 		String supportCode = lastFieldCode.get();
 		String supportIssue = null;
-		if (support != null && repeat != null && (record == null || !isComfort(record))
+		if (support != null && repeat != null
 				&& repeatsPhrases(support, repeat.avoid(), repeat.recent())) {
 			// 최근 카드와 같은 어구를 또 쓴 문장은 버린다(사용자 글은 로그에 남기지 않는다). 재호출 뒤에도 같으면 이 문장만 빠진다.
 			log.warn("STYLE_VIOLATION recordId={} rule={}", recordId, STYLE_REPEAT_PHRASE);
@@ -842,9 +790,6 @@ public class RecordAnalysisService {
 		if (support == null) {
 			if (isHardCode(supportCode)) {
 				supportIssue = lastDropReason.get();
-			} else if (record != null && isComfort(record)) {
-				// 위로형만 support가 꼭 있어야 한다. 그 밖에는 없어도 카드(달라진 점만)가 된다.
-				supportIssue = lastDropReason.get() != null ? lastDropReason.get() : "support가 없음";
 			}
 		}
 		lastDropReason.remove();
@@ -854,14 +799,12 @@ public class RecordAnalysisService {
 			if (rule != null) {
 				log.warn("STYLE_SOFT recordId={} rule={}", recordId, rule);
 			}
-			if (record != null && isOverpraise(support, record)) {
-				log.warn("STYLE_SOFT recordId={} rule=OVERPRAISE", recordId);
-			}
 		}
 		if (text == null && support == null) {
 			return new ChangeOutcome(null, supportIssue, evidenceId, false, textIssue, null);
 		}
-		String kind = text != null ? CARD_COMPARE : record != null && isComfort(record) ? CARD_COMFORT : CARD_STRENGTH;
+		// 코멘트(support)만 있는 카드는 화면에서 "응원 한마디"로 보인다. 카드 종류에 따라 문장을 달리 강제하지 않는다.
+		String kind = text != null ? CARD_COMPARE : CARD_COMFORT;
 		// 격식체(~습니다/~합니다)는 기존 단일 재호출 경로에 말투 교정으로 싣는다. 재호출 뒤에도 같으면 카드는 그대로 표시한다.
 		String styleRule = isFormal(text) || isFormal(support) ? STYLE_FORMAL : null;
 		return new ChangeOutcome(new StoredChange(text, evidenceId, support, kind), supportIssue, evidenceId, false,
@@ -912,28 +855,6 @@ public class RecordAnalysisService {
 			}
 		}
 		return tokens;
-	}
-
-	/**
-	 * 재진술 검사(RESTATE): 어떤 문장이든 의미 단어의 70% 이상이 이번 기록 글에 이미 있고 해석 표지가 하나도 없으면 기록을 읽어 주기만 한 것이다.
-	 * 의미 단어가 2개 미만인 문장은 판단하지 않는다.
-	 */
-	static boolean restates(String support, AnalysisRecordInput record) {
-		String source = (record.content() == null ? "" : record.content()) + " " + record.allNotesText();
-		for (String part : support.split("(?<=[.!?])\\s*")) {
-			if (INTERPRETATION_MARKERS.stream().anyMatch(part::contains)) {
-				continue;
-			}
-			List<String> tokens = meaningTokens(part);
-			if (tokens.size() < 2) {
-				continue;
-			}
-			long inRecord = tokens.stream().filter(source::contains).count();
-			if (inRecord * 10 >= tokens.size() * 7L) {
-				return true;
-			}
-		}
-		return false;
 	}
 
 	/** 문장의 숫자 중 기록 글(본문·막힌 점·나아진 점·이전 기록)과 시간에 없고 그 숫자들의 차·합도 아닌 것을 하나 돌려준다. 1·2는 검사하지 않는다. */
@@ -1022,25 +943,11 @@ public class RecordAnalysisService {
 			}
 		}
 		if (record != null) {
-			// 기록에 없는 상태(힘든 날·고생·피곤 등)를 단정한 문장, 근거가 약한 잘한 점은 재호출 없이 이 문장만 버린다.
-			if (!hasHardState(record) && STATE_WORDS.stream().anyMatch(value::contains)) {
+			// 기록 글에 없는 상태(힘든·피곤·지친·막막·졸린 등)를 단정한 문장은 재호출로 고치게 한다. 감정 이름·방향은 근거가 아니다.
+			String state = ungroundedState(value, record);
+			if (state != null) {
 				log.warn("STYLE_VIOLATION recordId={} field={} rule={}", recordId, field, STYLE_UNGROUNDED_STATE);
-				lastFieldCode.set(STYLE_UNGROUNDED_STATE);
-				return null;
-			}
-			if (requireWarm && !isComfort(record)) {
-				if (!hasConcreteFact(record)) {
-					log.warn("STRENGTH_DROPPED recordId={} reason=NO_FACT", recordId);
-					lastFieldCode.set("STRENGTH_NO_FACT");
-					return null;
-				}
-				if (!hasAnchor(value, record)) {
-					// 기록과 겹치는 숫자·내용어가 없는 일반론이다. 재호출로 고치게 하고, 그래도 없으면 이 문장을 버린다.
-					log.warn("STRENGTH_DROPPED recordId={} reason=NO_ANCHOR", recordId);
-					lastDropReason.set(NO_ANCHOR_CORRECTION);
-					lastFieldCode.set(STRENGTH_NO_ANCHOR);
-					return null;
-				}
+				return dropField(recordId, field, STYLE_UNGROUNDED_STATE, node, value.length(), UNGROUNDED_STATE_CORRECTION);
 			}
 		}
 		// 소프트 규칙: 로그만 남기고 통과시킨다(재호출·대체 문장에 쓰지 않는다).
@@ -1059,40 +966,11 @@ public class RecordAnalysisService {
 		if (ungroundedStem(value, record) != null) {
 			softRule(recordId, field, "UNGROUNDED");
 		}
-		if (requireWarm && record != null && isComfort(record)) {
-			if (COMFORT_FORBIDDEN.stream().anyMatch(value::contains)) {
-				softRule(recordId, field, "COMFORT_PRAISE");
-			} else if (COMFORT_REQUIRED.stream().noneMatch(value::contains)) {
-				softRule(recordId, field, "COMFORT_MISSING");
-			}
-		}
-		if (requireWarm && record != null && record.achievement() && ACHIEVEMENT_RECOGNITION.stream().noneMatch(value::contains)) {
-			softRule(recordId, field, "NO_RECOGNITION");
-		}
-		if (requireWarm && record != null && !isComfort(record) && restatesWeakly(value, record)) {
-			softRule(recordId, field, "RESTATE_WEAK");
-		}
-		// 재진술은 하드: 기록을 읽어 주기만 한 문장은 카드로 내지 않는다(위로형은 그날 상태를 짚는 문장이라 검사하지 않는다).
-		if (requireWarm && record != null && !isComfort(record) && restates(value, record)) {
-			log.warn("STYLE_VIOLATION recordId={} rule={}", recordId, STYLE_RESTATE);
-			lastDropReason.set(RESTATE_CORRECTION);
-			lastFieldCode.set(STYLE_RESTATE);
-			return null;
-		}
 		return value;
 	}
 
 	private void softRule(Long recordId, String field, String rule) {
 		log.warn("STYLE_SOFT recordId={} field={} rule={}", recordId, field, rule);
-	}
-
-	/** 위로형 판정: 성취형이 아니고, 감정 방향이 힘듦이거나 막힌 점이 피곤·졸림·바쁨·시간 부족 같은 컨디션인 기록. */
-	static boolean isComfort(AnalysisRecordInput record) {
-		if (record.achievement()) {
-			return false;
-		}
-		return "HARD".equals(record.feelingDirection())
-				|| LOW_CONDITION_WORDS.stream().anyMatch(record.hardText()::contains);
 	}
 
 	/** 성취형 판정: (막힌 점이 있고 감정 방향이 좋음) 또는 (본문에 극복 표현). 감정 방향이 힘듦이면 어느 쪽이든 성취형이 아니다(위로형 유지). */
@@ -1224,14 +1102,6 @@ public class RecordAnalysisService {
 			case STYLE_COMMA -> "칭찬 단어를 쉼표로 잇거나 단독 문장으로 쓰지 말고 구체적 사실을 짚은 같은 문장 안에서 풀어 써요";
 			default -> "change와 support에 같은 숫자를 쓰지 말고 한쪽은 의미를 바꿔 말해요";
 		};
-	}
-
-	/** 막힌 점(어려움)이 없고 감정 방향이 힘듦이 아닌 평범한 기록에서 support가 강한 칭찬을 쓰면 과한 칭찬이다. 성취형 기록과 record가 없는 호출은 검사하지 않는다. */
-	private static boolean isOverpraise(String support, AnalysisRecordInput record) {
-		if (record == null || record.achievement()) {
-			return false;
-		}
-		return !isHeavy(record) && WARM_STRONG.stream().anyMatch(support::contains);
 	}
 
 	private String dropField(Long recordId, String field, String reason, JsonNode node, int length, String correction) {
@@ -1476,22 +1346,23 @@ public class RecordAnalysisService {
 
 	static final String STYLE_UNGROUNDED_STATE = "UNGROUNDED_STATE";
 	static final String STYLE_FORMAL = "FORMAL";
-	static final String STRENGTH_NO_ANCHOR = "STRENGTH_NO_ANCHOR";
-	static final String NO_ANCHOR_CORRECTION = "기록(내용·막힌 점·나아진 점)에 있는 숫자나 구체적인 내용을 하나 담아, 이 사용자가 이번에 실제로 한 것을 인정하는 말로 써요(기록 습관의 일반적인 효용 설명은 쓰지 않아요)";
-	/** 사용자가 직접 쓰거나 고른 힘든 상태 표현(감정 라벨·본문·메모). 위로 문장과 상태 단정 검사의 근거다. */
-	static final List<String> HARD_STATE_WORDS = List.of("힘들", "힘든", "피곤", "지쳤", "지친", "지침", "막막", "졸", "바쁘", "답답",
-			"버거", "괴롭", "우울", "시간이 없", "시간 부족", "시간이 부족");
-	/** 기록에 힘든 상태가 없으면 문장이 단정할 수 없는 상태 낱말. */
-	static final List<String> STATE_WORDS = List.of("힘든", "힘들", "피곤", "지친", "지쳐", "막막", "버거", "졸린", "졸려");
+	/** 상태를 단정하는 낱말 묶음. 한 묶음 안의 어느 낱말이든 기록 글에 있어야 그 묶음의 낱말을 문장에 쓸 수 있다. */
+	static final List<List<String>> STATE_GROUPS = List.of(List.of("힘든", "힘들"), List.of("피곤"),
+			List.of("지친", "지쳐", "지침", "지쳤"), List.of("막막"), List.of("졸린", "졸려", "졸렸", "졸림"), List.of("고생한"),
+			List.of("버거"));
+	static final String UNGROUNDED_STATE_CORRECTION = "기록 글에 없는 상태(힘든·피곤·지친·막막·졸린 등)를 단정했어요. 사용자가 적은 낱말만 쓰고, 감정 이름에서 힘든 날이었다고 넓히지 않아요";
 
-	/** 감정 방향이 힘듦이거나 본문·메모·감정 이름에 힘든 상태 표현이 있다. */
-	static boolean hasHardState(AnalysisRecordInput record) {
-		if ("HARD".equals(record.feelingDirection())) {
-			return true;
-		}
+	/** 문장이 기록 글(내용·막힌 점·나아진 점)과 감정 이름에 없는 상태 낱말을 쓰면 그 낱말을 준다. 감정 방향은 근거가 아니다. */
+	static String ungroundedState(String value, AnalysisRecordInput record) {
 		String source = (record.content() == null ? "" : record.content()) + " " + record.allNotesText() + " "
 				+ (record.feeling() == null ? "" : record.feeling());
-		return HARD_STATE_WORDS.stream().anyMatch(source::contains);
+		for (List<String> group : STATE_GROUPS) {
+			String used = group.stream().filter(value::contains).findFirst().orElse(null);
+			if (used != null && group.stream().noneMatch(source::contains)) {
+				return used;
+			}
+		}
+		return null;
 	}
 
 	/** 문장 중 하나라도 ~니다로 끝나면 격식체다(해요체 카드에 섞이면 어색하다). */
@@ -1505,18 +1376,6 @@ public class RecordAnalysisService {
 			}
 		}
 		return false;
-	}
-
-	/** 잘한 점 문장이 이번 기록(내용·막힌 점·나아진 점)과 겹치는 숫자나 내용어를 하나라도 담았는지. */
-	static boolean hasAnchor(String support, AnalysisRecordInput record) {
-		String source = (record.content() == null ? "" : record.content()) + " " + record.allNotesText();
-		return meaningTokens(support).stream().anyMatch(source::contains);
-	}
-
-	/** 잘한 점의 근거: 숫자(횟수·시간)가 적혀 있거나, 막힌 점·나아진 점을 적어 뒀거나, 막혔던 것을 해낸 기록(성취형). */
-	static boolean hasConcreteFact(AnalysisRecordInput record) {
-		String text = (record.content() == null ? "" : record.content()) + " " + record.allNotesText();
-		return DIGITS.matcher(text).find() || !record.allNotesText().isBlank() || record.achievement();
 	}
 
 	/**
