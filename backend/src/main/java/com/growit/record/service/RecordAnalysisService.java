@@ -163,7 +163,7 @@ public class RecordAnalysisService {
 	private static final java.util.regex.Pattern DIGITS = java.util.regex.Pattern.compile("\\d+");
 	private static final String PROMPT_RESOURCE_NAME = "record-analysis-system.txt";
 	/** prompts/record-analysis-system.txt의 내용을 바꿀 때마다 올린다. 저장된 결과가 어떤 지시문으로 만들어졌는지 추적하기 위해서다. */
-	static final int PROMPT_VERSION = 22;
+	static final int PROMPT_VERSION = 23;
 
 	private final ActivityRecordRepository activityRecordRepository;
 	private final HobbyRepository hobbyRepository;
@@ -256,7 +256,7 @@ public class RecordAnalysisService {
 			}
 			if (outcome.styleRule() != null && outcome.supportIssue() == null) {
 				// 재호출 뒤에도 말투 규칙을 어기면 그대로 저장하고 로그만 남긴다(사용자 글은 남기지 않는다).
-				log.warn("STYLE_VIOLATION recordId={} rule={}", input.recordId(), outcome.styleRule());
+				log.warn("STYLE_SOFT recordId={} rule={}", input.recordId(), outcome.styleRule());
 			}
 			if (outcome.nextActionMeta() != null) {
 				// 재호출 뒤에도 부가 작업 제안이면 nextAction만 버렸다(대체 문장 없음). 사용자 글은 로그에 남기지 않는다.
@@ -787,7 +787,7 @@ public class RecordAnalysisService {
 	}
 
 	private static boolean isHardCode(String code) {
-		return STYLE_REPEAT_PHRASE.equals(code) || "FORBIDDEN".equals(code) || "LENGTH".equals(code) || "NUMBER".equals(code) || "TARGET_SWITCH".equals(code)
+		return STRENGTH_NO_ANCHOR.equals(code) || STYLE_REPEAT_PHRASE.equals(code) || "FORBIDDEN".equals(code) || "LENGTH".equals(code) || "NUMBER".equals(code) || "TARGET_SWITCH".equals(code)
 				|| STYLE_RESTATE.equals(code);
 	}
 
@@ -862,8 +862,10 @@ public class RecordAnalysisService {
 			return new ChangeOutcome(null, supportIssue, evidenceId, false, textIssue, null);
 		}
 		String kind = text != null ? CARD_COMPARE : record != null && isComfort(record) ? CARD_COMFORT : CARD_STRENGTH;
+		// 격식체(~습니다/~합니다)는 기존 단일 재호출 경로에 말투 교정으로 싣는다. 재호출 뒤에도 같으면 카드는 그대로 표시한다.
+		String styleRule = isFormal(text) || isFormal(support) ? STYLE_FORMAL : null;
 		return new ChangeOutcome(new StoredChange(text, evidenceId, support, kind), supportIssue, evidenceId, false,
-				textIssue, null);
+				textIssue, styleRule);
 	}
 
 	/**
@@ -1013,6 +1015,12 @@ public class RecordAnalysisService {
 		if ("change".equals(field) && TARGET_SWITCH.matcher(value).find()) {
 			return dropField(recordId, field, "TARGET_SWITCH", node, value.length(), TARGET_SWITCH_CORRECTION);
 		}
+		if (record != null && corpus != null) {
+			String unknown = unknownNumber(value, corpus, record.minutes());
+			if (unknown != null) {
+				return dropField(recordId, field, "NUMBER", node, value.length(), NUMBER_CORRECTION + "(" + unknown + ")");
+			}
+		}
 		if (record != null) {
 			// 기록에 없는 상태(힘든 날·고생·피곤 등)를 단정한 문장, 근거가 약한 잘한 점은 재호출 없이 이 문장만 버린다.
 			if (!hasHardState(record) && STATE_WORDS.stream().anyMatch(value::contains)) {
@@ -1026,12 +1034,13 @@ public class RecordAnalysisService {
 					lastFieldCode.set("STRENGTH_NO_FACT");
 					return null;
 				}
-			}
-		}
-		if (record != null && corpus != null) {
-			String unknown = unknownNumber(value, corpus, record.minutes());
-			if (unknown != null) {
-				return dropField(recordId, field, "NUMBER", node, value.length(), NUMBER_CORRECTION + "(" + unknown + ")");
+				if (!hasAnchor(value, record)) {
+					// 기록과 겹치는 숫자·내용어가 없는 일반론이다. 재호출로 고치게 하고, 그래도 없으면 이 문장을 버린다.
+					log.warn("STRENGTH_DROPPED recordId={} reason=NO_ANCHOR", recordId);
+					lastDropReason.set(NO_ANCHOR_CORRECTION);
+					lastFieldCode.set(STRENGTH_NO_ANCHOR);
+					return null;
+				}
 			}
 		}
 		// 소프트 규칙: 로그만 남기고 통과시킨다(재호출·대체 문장에 쓰지 않는다).
@@ -1210,6 +1219,7 @@ public class RecordAnalysisService {
 	static String styleCorrection(String rule) {
 		return switch (rule) {
 			case STYLE_NERYO -> "'~네요'로 끝나는 문장이 카드 전체에 2개 이상이에요. ~셨군요·~이에요·~해요·~겠어요·~죠처럼 어미를 섞고 ~네요는 1번만 써요";
+			case STYLE_FORMAL -> "격식체(~습니다·~합니다)로 끝난 문장이 있어요. 사용자에게 말을 거는 해요체(~해요·~이에요·~셨군요·~죠)로 써요";
 			case STYLE_DANI -> "support에 '~다니'가 2번 이상이에요. '~다니'는 한 번만 쓰고 사실은 한 문장에 하나만 써요";
 			case STYLE_COMMA -> "칭찬 단어를 쉼표로 잇거나 단독 문장으로 쓰지 말고 구체적 사실을 짚은 같은 문장 안에서 풀어 써요";
 			default -> "change와 support에 같은 숫자를 쓰지 말고 한쪽은 의미를 바꿔 말해요";
@@ -1465,11 +1475,14 @@ public class RecordAnalysisService {
 	}
 
 	static final String STYLE_UNGROUNDED_STATE = "UNGROUNDED_STATE";
+	static final String STYLE_FORMAL = "FORMAL";
+	static final String STRENGTH_NO_ANCHOR = "STRENGTH_NO_ANCHOR";
+	static final String NO_ANCHOR_CORRECTION = "기록(내용·막힌 점·나아진 점)에 있는 숫자나 구체적인 내용을 하나 담아, 이 사용자가 이번에 실제로 한 것을 인정하는 말로 써요(기록 습관의 일반적인 효용 설명은 쓰지 않아요)";
 	/** 사용자가 직접 쓰거나 고른 힘든 상태 표현(감정 라벨·본문·메모). 위로 문장과 상태 단정 검사의 근거다. */
 	static final List<String> HARD_STATE_WORDS = List.of("힘들", "힘든", "피곤", "지쳤", "지친", "지침", "막막", "졸", "바쁘", "답답",
 			"버거", "괴롭", "우울", "시간이 없", "시간 부족", "시간이 부족");
 	/** 기록에 힘든 상태가 없으면 문장이 단정할 수 없는 상태 낱말. */
-	static final List<String> STATE_WORDS = List.of("힘든", "힘들", "고생", "피곤", "지친", "지쳐", "막막", "버거", "졸린", "졸려");
+	static final List<String> STATE_WORDS = List.of("힘든", "힘들", "피곤", "지친", "지쳐", "막막", "버거", "졸린", "졸려");
 
 	/** 감정 방향이 힘듦이거나 본문·메모·감정 이름에 힘든 상태 표현이 있다. */
 	static boolean hasHardState(AnalysisRecordInput record) {
@@ -1479,6 +1492,25 @@ public class RecordAnalysisService {
 		String source = (record.content() == null ? "" : record.content()) + " " + record.allNotesText() + " "
 				+ (record.feeling() == null ? "" : record.feeling());
 		return HARD_STATE_WORDS.stream().anyMatch(source::contains);
+	}
+
+	/** 문장 중 하나라도 ~니다로 끝나면 격식체다(해요체 카드에 섞이면 어색하다). */
+	static boolean isFormal(String text) {
+		if (text == null) {
+			return false;
+		}
+		for (String sentence : text.split("[.!?。]+")) {
+			if (sentence.trim().endsWith("니다")) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** 잘한 점 문장이 이번 기록(내용·막힌 점·나아진 점)과 겹치는 숫자나 내용어를 하나라도 담았는지. */
+	static boolean hasAnchor(String support, AnalysisRecordInput record) {
+		String source = (record.content() == null ? "" : record.content()) + " " + record.allNotesText();
+		return meaningTokens(support).stream().anyMatch(source::contains);
 	}
 
 	/** 잘한 점의 근거: 숫자(횟수·시간)가 적혀 있거나, 막힌 점·나아진 점을 적어 뒀거나, 막혔던 것을 해낸 기록(성취형). */
