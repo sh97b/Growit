@@ -163,7 +163,7 @@ public class RecordAnalysisService {
 	private static final java.util.regex.Pattern DIGITS = java.util.regex.Pattern.compile("\\d+");
 	private static final String PROMPT_RESOURCE_NAME = "record-analysis-system.txt";
 	/** prompts/record-analysis-system.txt의 내용을 바꿀 때마다 올린다. 저장된 결과가 어떤 지시문으로 만들어졌는지 추적하기 위해서다. */
-	static final int PROMPT_VERSION = 20;
+	static final int PROMPT_VERSION = 21;
 
 	private final ActivityRecordRepository activityRecordRepository;
 	private final HobbyRepository hobbyRepository;
@@ -1007,7 +1007,7 @@ public class RecordAnalysisService {
 		if (value.length() > maxLength) {
 			return dropField(recordId, field, "LENGTH", node, value.length(), field + "가 " + maxLength + "자를 넘음");
 		}
-		if (containsForbiddenWord(value)) {
+		if (containsForbiddenWord(countComparisonAllowed(value))) {
 			return dropField(recordId, field, "FORBIDDEN", node, value.length(), "능력 단정·과장·점수화·단정적 예측 표현을 씀");
 		}
 		if ("change".equals(field) && TARGET_SWITCH.matcher(value).find()) {
@@ -1447,6 +1447,14 @@ public class RecordAnalysisService {
 			case RELIEVED -> "개운함";
 			case NEUTRAL -> "잘 모르겠음";
 		};
+	}
+
+	/**
+	 * 숫자로 횟수·분·쪽을 비교한 문장("7번에서 12번으로 늘었어요")의 "늘었"은 능력 단정이 아니라 사실 서술이라 금지어 검사에서 뺀다.
+	 * 숫자 없는 "실력이 늘었어요"는 그대로 걸린다. 기록에 없는 숫자는 별도로 NUMBER 검사가 막는다.
+	 */
+	static String countComparisonAllowed(String text) {
+		return DIGITS.matcher(text).find() ? text.replace("늘었", "") : text;
 	}
 
 	private boolean containsForbiddenWord(String text) {

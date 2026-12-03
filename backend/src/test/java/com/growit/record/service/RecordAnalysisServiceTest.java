@@ -247,7 +247,7 @@ class RecordAnalysisServiceTest {
 		service(enabledProperties()).analyze(current.getId(), 1L);
 
 		ActivityRecord result = activityRecordRepository.findById(current.getId()).orElseThrow();
-		assertThat(result.getAiAnalysis()).contains("\"promptVersion\":20").contains("\"model\":\"model\"");
+		assertThat(result.getAiAnalysis()).contains("\"promptVersion\":21").contains("\"model\":\"model\"");
 	}
 
 	@Test
@@ -768,9 +768,9 @@ class RecordAnalysisServiceTest {
 	}
 
 	@Test
-	void change_promptVersionIsTwentyAndOldSingleSentenceResultsStillRead() {
+	void change_promptVersionIsTwentyOneAndOldSingleSentenceResultsStillRead() {
 		ActivityRecord result = analyzeWithChange("전환을 이어 쳤어요.", "이어 간 게 멋져요.", true);
-		assertThat(result.getAiAnalysis()).contains("\"promptVersion\":20");
+		assertThat(result.getAiAnalysis()).contains("\"promptVersion\":21");
 
 		StoredAnalysis old = service(enabledProperties()).readJson("{\"title\":\"예전\",\"tags\":[],"
 				+ "\"relatedRecordIds\":[],\"change\":{\"text\":\"지난번엔 끊겼는데 오늘은 이어 쳤어요\",\"evidenceRecordId\":1},"
@@ -1745,7 +1745,7 @@ org.mockito.Mockito.clearInvocations(aiChatClient);
 		assertThat(old.change().resolvedCardKind()).isEqualTo("COMFORT");
 		StoredAnalysis fresh = service(enabledProperties()).readJson("{\"title\":\"연습\",\"tags\":[],"
 				+ "\"relatedRecordIds\":[],\"change\":{\"text\":null,\"support\":\"단서가 돼요\",\"evidenceRecordId\":1,\"cardKind\":\"STRENGTH\"},"
-				+ "\"promptVersion\":20,\"model\":\"m\"}");
+				+ "\"promptVersion\":21,\"model\":\"m\"}");
 		assertThat(fresh.change().resolvedCardKind()).isEqualTo("STRENGTH");
 	}
 
@@ -2004,5 +2004,24 @@ org.mockito.Mockito.clearInvocations(aiChatClient);
 				cj(null, "어디가 늦는지 적어 둔 게 도움이 돼요."));
 		assertThat(storedChangeOf(result).support()).isEqualTo("어디가 늦는지 적어 둔 게 도움이 돼요.");
 		assertThat(logs).anyMatch(l -> l.contains("STYLE_SOFT") && l.contains("rule=RESTATE_WEAK"));
+	}
+
+	@Test
+	void fix4b_increaseWordIsAllowedInNumberComparison_butNotAsAnEvaluation() {
+		ActivityRecord ok = t14Analyze(Feeling.NEUTRAL, "스쿼트를 12번 했다", null, null, "스쿼트를 7번 했다",
+				cjp("7번에서 12번으로 늘었어요.", null));
+		assertThat(storedChangeOf(ok).cardKind()).isEqualTo("COMPARE");
+		assertThat(storedChangeOf(ok).text()).isEqualTo("7번에서 12번으로 늘었어요.");
+
+		assertThat(RecordAnalysisService.countComparisonAllowed("7번에서 12번으로 늘었어요.")).doesNotContain("늘었");
+		assertThat(RecordAnalysisService.countComparisonAllowed("실력이 늘었어요.")).contains("늘었");
+
+		ActivityRecord evaluation = t14Analyze(Feeling.NEUTRAL, "스쿼트를 12번 했다", null, null, "스쿼트를 7번 했다",
+				cjp("실력이 늘었어요.", null), cjp("실력이 늘었어요.", null));
+		assertThat(storedChangeOf(evaluation)).isNull();
+		// 숫자가 있어도 다른 금지어(실력)는 그대로 막는다
+		ActivityRecord stillForbidden = t14Analyze(Feeling.NEUTRAL, "스쿼트를 12번 했다", null, null, "스쿼트를 7번 했다",
+				cjp("7번에서 12번으로 실력이 늘었어요.", null), cjp("7번에서 12번으로 실력이 늘었어요.", null));
+		assertThat(storedChangeOf(stillForbidden)).isNull();
 	}
 }
