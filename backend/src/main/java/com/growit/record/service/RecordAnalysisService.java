@@ -163,7 +163,7 @@ public class RecordAnalysisService {
 	private static final java.util.regex.Pattern DIGITS = java.util.regex.Pattern.compile("\\d+");
 	private static final String PROMPT_RESOURCE_NAME = "record-analysis-system.txt";
 	/** prompts/record-analysis-system.txt의 내용을 바꿀 때마다 올린다. 저장된 결과가 어떤 지시문으로 만들어졌는지 추적하기 위해서다. */
-	static final int PROMPT_VERSION = 21;
+	static final int PROMPT_VERSION = 22;
 
 	private final ActivityRecordRepository activityRecordRepository;
 	private final HobbyRepository hobbyRepository;
@@ -1013,6 +1013,21 @@ public class RecordAnalysisService {
 		if ("change".equals(field) && TARGET_SWITCH.matcher(value).find()) {
 			return dropField(recordId, field, "TARGET_SWITCH", node, value.length(), TARGET_SWITCH_CORRECTION);
 		}
+		if (record != null) {
+			// 기록에 없는 상태(힘든 날·고생·피곤 등)를 단정한 문장, 근거가 약한 잘한 점은 재호출 없이 이 문장만 버린다.
+			if (!hasHardState(record) && STATE_WORDS.stream().anyMatch(value::contains)) {
+				log.warn("STYLE_VIOLATION recordId={} field={} rule={}", recordId, field, STYLE_UNGROUNDED_STATE);
+				lastFieldCode.set(STYLE_UNGROUNDED_STATE);
+				return null;
+			}
+			if (requireWarm && !isComfort(record)) {
+				if (!hasConcreteFact(record)) {
+					log.warn("STRENGTH_DROPPED recordId={} reason=NO_FACT", recordId);
+					lastFieldCode.set("STRENGTH_NO_FACT");
+					return null;
+				}
+			}
+		}
 		if (record != null && corpus != null) {
 			String unknown = unknownNumber(value, corpus, record.minutes());
 			if (unknown != null) {
@@ -1447,6 +1462,29 @@ public class RecordAnalysisService {
 			case RELIEVED -> "개운함";
 			case NEUTRAL -> "잘 모르겠음";
 		};
+	}
+
+	static final String STYLE_UNGROUNDED_STATE = "UNGROUNDED_STATE";
+	/** 사용자가 직접 쓰거나 고른 힘든 상태 표현(감정 라벨·본문·메모). 위로 문장과 상태 단정 검사의 근거다. */
+	static final List<String> HARD_STATE_WORDS = List.of("힘들", "힘든", "피곤", "지쳤", "지친", "지침", "막막", "졸", "바쁘", "답답",
+			"버거", "괴롭", "우울", "시간이 없", "시간 부족", "시간이 부족");
+	/** 기록에 힘든 상태가 없으면 문장이 단정할 수 없는 상태 낱말. */
+	static final List<String> STATE_WORDS = List.of("힘든", "힘들", "고생", "피곤", "지친", "지쳐", "막막", "버거", "졸린", "졸려");
+
+	/** 감정 방향이 힘듦이거나 본문·메모·감정 이름에 힘든 상태 표현이 있다. */
+	static boolean hasHardState(AnalysisRecordInput record) {
+		if ("HARD".equals(record.feelingDirection())) {
+			return true;
+		}
+		String source = (record.content() == null ? "" : record.content()) + " " + record.allNotesText() + " "
+				+ (record.feeling() == null ? "" : record.feeling());
+		return HARD_STATE_WORDS.stream().anyMatch(source::contains);
+	}
+
+	/** 잘한 점의 근거: 숫자(횟수·시간)가 적혀 있거나, 막힌 점·나아진 점을 적어 뒀거나, 막혔던 것을 해낸 기록(성취형). */
+	static boolean hasConcreteFact(AnalysisRecordInput record) {
+		String text = (record.content() == null ? "" : record.content()) + " " + record.allNotesText();
+		return DIGITS.matcher(text).find() || !record.allNotesText().isBlank() || record.achievement();
 	}
 
 	/**
