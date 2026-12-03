@@ -138,6 +138,24 @@ public class RecordAnalysisService {
 	/** 이전 기록과 같은 기준으로 비교하는 표지(change 유효 조건). */
 	static final List<String> COMPARISON_MARKERS = List.of("지난번", "이전", "보다", "늘", "줄", "풀렸", "더", "덜");
 	private static final java.util.regex.Pattern COMPARISON_FROM_TO = java.util.regex.Pattern.compile("에서 .{1,20}(으)?로");
+	/** 나열(NARRATION) 검사(T15): 앞선 기록을 가리키는 말과 이번을 가리키는 말, 그 사이에 있어야 하는 변화 서술. */
+	static final List<String> NARRATION_EARLIER = List.of("지난번", "이전", "그때", "앞서");
+	static final List<String> NARRATION_LATER = List.of("이번", "금일");
+	static final List<String> CHANGE_PREDICATES = List.of("늘", "줄", "풀렸", "더", "덜", "높아", "낮아", "빨라", "느려", "안정", "좋아졌", "길어", "짧아", "많아",
+			"보다", "이제는");
+	private static final java.util.regex.Pattern PARALLEL_CLAUSES = java.util.regex.Pattern
+			.compile("(?:[았었였했쳤갔봤썼]고|[았었였했쳤갔봤썼]?는데|[았었였했쳤갔봤썼]지만|인데)[,\s]");
+	static final String NARRATION_CORRECTION = "두 기록을 나열하지 말고 하나의 변화로 서술하거나 change=null로 해요";
+	static final String STYLE_NARRATION = "NARRATION";
+	/** 같은 구절 반복 검사(T15). */
+	static final String STYLE_REPEAT_PHRASE = "REPEAT_PHRASE";
+	static final String REPEAT_CORRECTION = "최근 카드와 같은 어구를 반복했어요. avoidPhrases의 어구를 쓰지 않고 새 문장으로 써요";
+	static final int RECENT_CARD_LIMIT = 5;
+	static final int AVOID_PHRASE_LIMIT = 12;
+	static final int PHRASE_WORDS = 4;
+	/** 약한 재진술(RESTATE_WEAK)에서 세는 해석 표지. */
+	static final List<String> WEAK_RESTATE_MARKERS = List.of("단서", "도움", "때문", "위해", "비교하기 쉬", "방법", "방식", "선택", "습관");
+	static final String NEXT_ACTION_MISSING_CORRECTION = "nextAction이 없어요. 이 기록에서만 나올 수 있는 5~10분짜리 작은 행동 하나를 채워요(위로형이면 같은 활동을 더 짧게)";
 	/** 간이 어미·조사 제거용(긴 것부터). 의미 단어 비교에만 쓴다. */
 	private static final List<String> TOKEN_ENDINGS = List.of("하셨군요", "으셨군요", "셨군요", "했군요", "이에요", "예요", "했어요", "였어요",
 			"셨어요", "했다니", "습니다", "에서", "에게", "으로", "부터", "까지", "이나", "라고", "한테", "보다", "처럼", "군요", "네요",
@@ -145,7 +163,7 @@ public class RecordAnalysisService {
 	private static final java.util.regex.Pattern DIGITS = java.util.regex.Pattern.compile("\\d+");
 	private static final String PROMPT_RESOURCE_NAME = "record-analysis-system.txt";
 	/** prompts/record-analysis-system.txt의 내용을 바꿀 때마다 올린다. 저장된 결과가 어떤 지시문으로 만들어졌는지 추적하기 위해서다. */
-	static final int PROMPT_VERSION = 19;
+	static final int PROMPT_VERSION = 20;
 
 	private final ActivityRecordRepository activityRecordRepository;
 	private final HobbyRepository hobbyRepository;
@@ -231,9 +249,9 @@ public class RecordAnalysisService {
 			AiCallResult result = aiCallService.call(userId, AiResultType.ANALYSIS, systemPrompt, input.payload());
 			ValidationOutcome outcome = validateOutcome(result.content(), input.allowedHistoryIds(), result.model(),
 					input.recordId(), input.corpus(), input.roadmapItemIds(), input.payload().record(),
-					input.payload().hobby(), historyTextOf(input));
+					input.payload().hobby(), historyTextOf(input), repeatOf(input));
 			if (outcome.supportIssue() != null || outcome.textIssue() != null || outcome.nextActionMeta() != null
-					|| outcome.styleRule() != null) {
+					|| outcome.styleRule() != null || outcome.analysis().nextAction() == null) {
 				outcome = retryForSupport(userId, systemPrompt, input, outcome);
 			}
 			if (outcome.styleRule() != null && outcome.supportIssue() == null) {
@@ -298,9 +316,16 @@ public class RecordAnalysisService {
 		}
 		if (first.nextActionMeta() != null) {
 			reasons.add(NEXT_ACTION_META_CORRECTION + "(부가 작업 낱말: " + first.nextActionMeta() + ")");
+		} else if (first.analysis().nextAction() == null) {
+			// 카드 종류와 상관없이 다음에 해 볼 일은 항상 있어야 하므로 비어 있으면 같은 재호출에서 함께 채우게 한다.
+			reasons.add(NEXT_ACTION_MISSING_CORRECTION);
 		}
+		boolean nextActionOnly = !contentIssue && first.styleRule() == null;
 		String reason = String.join("; ", reasons);
 		String target = first.supportIssue() == null && first.textIssue() != null ? "change" : contentIssue ? "support" : first.styleRule() != null ? "change·support" : "nextAction";
+		if (nextActionOnly && !"nextAction".equals(target)) {
+			target = "nextAction";
+		}
 		log.warn("SUPPORT_RETRY recordId={} achievement={} reason={}", input.recordId(),
 				input.payload().record().achievement(), reason);
 		String corrected = systemPrompt + "\n\n[교정 지시] 직전 응답의 " + target + "이 규칙을 어겼어요: " + reason
@@ -310,7 +335,7 @@ public class RecordAnalysisService {
 			AiCallResult result = aiCallService.call(userId, AiResultType.ANALYSIS, corrected, input.payload(), true);
 			second = validateOutcome(result.content(), input.allowedHistoryIds(), result.model(), input.recordId(),
 					input.corpus(), input.roadmapItemIds(), input.payload().record(), input.payload().hobby(),
-					historyTextOf(input));
+					historyTextOf(input), repeatOf(input));
 		} catch (RuntimeException e) {
 			return first.overpraise() ? acceptedWithOverpraise(first, input) : first;
 		}
@@ -479,14 +504,47 @@ public class RecordAnalysisService {
 		Set<Long> roadmapItemIds = roadmapContext == null ? Set.of()
 				: roadmapContext.items().stream().map(RoadmapContextSource.RoadmapItemRef::id)
 						.collect(java.util.stream.Collectors.toSet());
+		List<Set<String>> recentCardPhrases = recentCardPhrases(userId, record);
 		AnalysisPayload payload = new AnalysisPayload(
 				new AnalysisHobbyInput(hobby.getName(), hobby.getGoal()), recordInput, historyItems, context,
-				roadmapInput);
+				roadmapInput, avoidPhrasesOf(recentCardPhrases));
 
 		Set<Long> allowedIds = history.stream().map(ActivityRecord::getId)
 				.collect(java.util.stream.Collectors.toCollection(LinkedHashSet::new));
 		return new AnalysisInput(payload, allowedIds, record.getId(), corpusOf(hobby, record, history),
-				roadmapItemIds);
+				roadmapItemIds, recentCardPhrases);
+	}
+
+	/**
+	 * 같은 사용자(분야와 상관없이)의 바로 앞 기록들 중 AI 카드(달라진 점·잘한 점)가 있는 최근 5개의 4어절 구절.
+	 * 위로형 카드는 고정 문장일 수 있어 제외한다. 카드를 못 읽으면 건너뛴다(반복 방지는 부가 기능이다).
+	 */
+	private List<Set<String>> recentCardPhrases(Long userId, ActivityRecord record) {
+		List<Set<String>> cards = new ArrayList<>();
+		List<ActivityRecord> recent = activityRecordRepository.findPreviousOfUser(userId, record.getRecordDate(),
+				record.getId(), PageRequest.of(0, RECENT_CARD_LIMIT * 3));
+		for (ActivityRecord previous : recent) {
+			if (cards.size() >= RECENT_CARD_LIMIT) {
+				break;
+			}
+			if (previous.getAiStatus() != AiStatus.DONE || previous.getAiAnalysis() == null) {
+				continue;
+			}
+			try {
+				StoredChange change = readJson(previous.getAiAnalysis()).change();
+				if (change == null || CARD_COMFORT.equals(change.resolvedCardKind())) {
+					continue;
+				}
+				Set<String> phrases = new LinkedHashSet<>(fourWordPhrases(change.text()));
+				phrases.addAll(fourWordPhrases(change.support()));
+				if (!phrases.isEmpty()) {
+					cards.add(phrases);
+				}
+			} catch (RuntimeException e) {
+				// 읽을 수 없는 옛 결과는 건너뛴다.
+			}
+		}
+		return cards;
 	}
 
 	private void applyResult(Long recordId, Long userId, StoredAnalysis analysis, String failReason) {
@@ -519,13 +577,113 @@ public class RecordAnalysisService {
 	/** corpus가 null이면 낱말 포함 검사는 건너뛴다(품질 평가 하네스처럼 입력 전문이 없는 호출). */
 	StoredAnalysis validate(String rawJson, Set<Long> allowedHistoryIds, String model, Long recordId,
 			String corpus) {
-		return validateOutcome(rawJson, allowedHistoryIds, model, recordId, corpus, Set.of(), null, null, null).analysis();
+		return validateOutcome(rawJson, allowedHistoryIds, model, recordId, corpus, Set.of(), null, null, null, null).analysis();
+	}
+
+	/** 같은 구절 반복 검사에 쓰는 자료: 모델에 보여 준 avoidPhrases와 최근 카드별 4어절 구절. */
+	private record RepeatContext(List<String> avoid, List<Set<String>> recent) {
+	}
+
+	private static RepeatContext repeatOf(AnalysisInput input) {
+		List<String> avoid = input.payload().avoidPhrases() == null ? List.of() : input.payload().avoidPhrases();
+		List<Set<String>> recent = input.recentCardPhrases() == null ? List.of() : input.recentCardPhrases();
+		return avoid.isEmpty() && recent.isEmpty() ? null : new RepeatContext(avoid, recent);
+	}
+
+	/** 문장들을 마침표 기준으로 나누고 문장마다 4어절 슬라이딩 구절(공백 기준, 앞뒤 문장부호만 제거)을 뽑는다. */
+	static List<String> fourWordPhrases(String text) {
+		List<String> phrases = new ArrayList<>();
+		if (text == null) {
+			return phrases;
+		}
+		for (String sentence : text.split("[.!?。…]+")) {
+			List<String> words = new ArrayList<>();
+			for (String raw : sentence.trim().split("\\s+")) {
+				String word = raw.replaceAll("^[\\p{Punct}\"'“”‘’(),]+|[\\p{Punct}\"'“”‘’(),]+$", "");
+				if (!word.isEmpty()) {
+					words.add(word);
+				}
+			}
+			for (int i = 0; i + PHRASE_WORDS <= words.size(); i++) {
+				phrases.add(String.join(" ", words.subList(i, i + PHRASE_WORDS)));
+			}
+		}
+		return phrases;
+	}
+
+	/** 최근 카드(최신순)의 구절 모음에서 빈도(카드 수)가 높은 순으로 최대 AVOID_PHRASE_LIMIT개. 같은 빈도는 더 최근 카드의 것이 먼저다. */
+	static List<String> avoidPhrasesOf(List<Set<String>> recentCards) {
+		java.util.Map<String, Integer> counts = new java.util.LinkedHashMap<>();
+		for (Set<String> card : recentCards) {
+			for (String phrase : card) {
+				counts.merge(phrase, 1, Integer::sum);
+			}
+		}
+		return counts.entrySet().stream().sorted((a, b) -> Integer.compare(b.getValue(), a.getValue()))
+				.limit(AVOID_PHRASE_LIMIT).map(java.util.Map.Entry::getKey).toList();
+	}
+
+	/** 새 문장의 구절이 avoidPhrases와 2개 이상 겹치거나, 같은 구절이 최근 카드 2개 이상에 이미 있으면 반복이다. */
+	static boolean repeatsPhrases(String text, List<String> avoid, List<Set<String>> recent) {
+		List<String> phrases = fourWordPhrases(text);
+		long avoided = phrases.stream().distinct().filter(avoid::contains).count();
+		if (avoided >= 2) {
+			return true;
+		}
+		return phrases.stream().distinct().anyMatch(p -> recent.stream().filter(card -> card.contains(p)).count() >= 2);
+	}
+
+	/**
+	 * 나열(NARRATION): 앞선 기록을 가리키는 말 뒤에 이번을 가리키는 말이 오는데 그 사이에 변화 서술어가 없거나,
+	 * 변화 서술어 없이 두 절이 연결어미로만 이어진 문장이다. 두 기록을 나란히 놓았을 뿐 하나의 변화로 말하지 않았다.
+	 */
+	static boolean isNarration(String original) {
+		// "오늘"의 "늘"이 변화 서술어로 잡히지 않게 뺀다.
+		String text = original.replace("오늘", "금일");
+		int earlier = -1;
+		for (String marker : NARRATION_EARLIER) {
+			int index = text.indexOf(marker);
+			if (index >= 0 && (earlier < 0 || index < earlier)) {
+				earlier = index;
+			}
+		}
+		if (earlier >= 0) {
+			int later = -1;
+			for (String marker : NARRATION_LATER) {
+				int index = text.indexOf(marker, earlier);
+				if (index >= 0 && (later < 0 || index < later)) {
+					later = index;
+				}
+			}
+			// 변화 서술어는 두 표지 사이뿐 아니라 문장 끝("이전에 막혔던 전환이 이번엔 풀렸어요")에 올 수도 있어 표지 뒤 전체에서 찾는다.
+			if (later > earlier && CHANGE_PREDICATES.stream().noneMatch(text.substring(earlier)::contains)) {
+				return true;
+			}
+		}
+		boolean changeExpression = CHANGE_PREDICATES.stream().anyMatch(text::contains)
+				|| COMPARISON_FROM_TO.matcher(text).find();
+		return !changeExpression && PARALLEL_CLAUSES.matcher(text + " ").find();
+	}
+
+	/** 약한 재진술: 해석 표지가 한 번뿐이고 의미 단어의 70% 이상이 이번 기록에 이미 있다(로그만 남긴다). */
+	static boolean restatesWeakly(String support, AnalysisRecordInput record) {
+		long markers = WEAK_RESTATE_MARKERS.stream().mapToLong(m -> countOf(support, m)).sum();
+		if (markers != 1) {
+			return false;
+		}
+		String source = (record.content() == null ? "" : record.content()) + " " + record.allNotesText();
+		List<String> tokens = meaningTokens(support);
+		if (tokens.size() < 3) {
+			return false;
+		}
+		long inRecord = tokens.stream().filter(source::contains).count();
+		return inRecord * 10 >= tokens.size() * 7L;
 	}
 
 	/** historyText가 null이면 "이전 기록과 실제 비교했는지" 검사를 건너뛴다(입력 전문이 없는 호출). */
 	private ValidationOutcome validateOutcome(String rawJson, Set<Long> allowedHistoryIds, String model,
 			Long recordId, String corpus, Set<Long> roadmapItemIds, AnalysisRecordInput record,
-			AnalysisHobbyInput hobby, String historyText) {
+			AnalysisHobbyInput hobby, String historyText, RepeatContext repeat) {
 		JsonNode node = aiResponseValidator.parse(rawJson);
 		aiResponseValidator.requireFields(node, "title", "tags", "relatedRecordIds");
 
@@ -539,7 +697,7 @@ public class RecordAnalysisService {
 		}
 		lastChangeDrop.remove();
 		ChangeOutcome changeOutcome = sanitizeChange(node.path("change"), nextActionEvidenceIds, recordId, record, corpus,
-				historyText);
+				historyText, repeat);
 		String changeDrop = changeOutcome.change() == null || changeOutcome.change().text() == null
 				? lastChangeDrop.get() : null;
 		lastChangeDrop.remove();
@@ -629,12 +787,12 @@ public class RecordAnalysisService {
 	}
 
 	private static boolean isHardCode(String code) {
-		return "FORBIDDEN".equals(code) || "LENGTH".equals(code) || "NUMBER".equals(code) || "TARGET_SWITCH".equals(code)
+		return STYLE_REPEAT_PHRASE.equals(code) || "FORBIDDEN".equals(code) || "LENGTH".equals(code) || "NUMBER".equals(code) || "TARGET_SWITCH".equals(code)
 				|| STYLE_RESTATE.equals(code);
 	}
 
 	private ChangeOutcome sanitizeChange(JsonNode changeNode, Set<Long> allowedIds, Long recordId,
-			AnalysisRecordInput record, String corpus, String historyText) {
+			AnalysisRecordInput record, String corpus, String historyText, RepeatContext repeat) {
 		if (changeNode.isMissingNode() || changeNode.isNull() || !changeNode.isObject()) {
 			// 카드를 만들지 않겠다는 응답(NONE)이거나 형식이 틀린 응답이다. 근거 기록이 없어 문장을 붙일 수 없다.
 			lastChangeDrop.set(changeNode.isObject() || changeNode.isMissingNode() || changeNode.isNull() ? "AI_NULL" : "DROPPED_FORMAT");
@@ -659,6 +817,13 @@ public class RecordAnalysisService {
 			text = null;
 			textDropCode = "NO_COMPARISON";
 		}
+		if (text != null && isNarration(text)) {
+			// 이전 기록과 이번 기록을 나란히 적기만 한 문장은 변화가 아니다. 재호출로 고치게 하고, 그래도 같으면 change를 비운다.
+			log.warn("CHANGE_DROPPED recordId={} field=change reason={} length={}", recordId, STYLE_NARRATION, text.length());
+			text = null;
+			textDropCode = STYLE_NARRATION;
+			textIssue = NARRATION_CORRECTION;
+		}
 		if (text == null) {
 			lastChangeDrop.set(textDropCode != null ? "DROPPED_" + textDropCode : "AI_NULL");
 		}
@@ -666,6 +831,14 @@ public class RecordAnalysisService {
 		String support = sanitizeChangeField(supportNode, "support", SUPPORT_TEXT_MAX, recordId, true, record, corpus);
 		String supportCode = lastFieldCode.get();
 		String supportIssue = null;
+		if (support != null && repeat != null && (record == null || !isComfort(record))
+				&& repeatsPhrases(support, repeat.avoid(), repeat.recent())) {
+			// 최근 카드와 같은 어구를 또 쓴 문장은 버린다(사용자 글은 로그에 남기지 않는다). 재호출 뒤에도 같으면 이 문장만 빠진다.
+			log.warn("STYLE_VIOLATION recordId={} rule={}", recordId, STYLE_REPEAT_PHRASE);
+			support = null;
+			supportCode = STYLE_REPEAT_PHRASE;
+			lastDropReason.set(REPEAT_CORRECTION);
+		}
 		if (support == null) {
 			if (isHardCode(supportCode)) {
 				supportIssue = lastDropReason.get();
@@ -871,6 +1044,9 @@ public class RecordAnalysisService {
 		}
 		if (requireWarm && record != null && record.achievement() && ACHIEVEMENT_RECOGNITION.stream().noneMatch(value::contains)) {
 			softRule(recordId, field, "NO_RECOGNITION");
+		}
+		if (requireWarm && record != null && !isComfort(record) && restatesWeakly(value, record)) {
+			softRule(recordId, field, "RESTATE_WEAK");
 		}
 		// 재진술은 하드: 기록을 읽어 주기만 한 문장은 카드로 내지 않는다(위로형은 그날 상태를 짚는 문장이라 검사하지 않는다).
 		if (requireWarm && record != null && !isComfort(record) && restates(value, record)) {

@@ -247,7 +247,7 @@ class RecordAnalysisServiceTest {
 		service(enabledProperties()).analyze(current.getId(), 1L);
 
 		ActivityRecord result = activityRecordRepository.findById(current.getId()).orElseThrow();
-		assertThat(result.getAiAnalysis()).contains("\"promptVersion\":19").contains("\"model\":\"model\"");
+		assertThat(result.getAiAnalysis()).contains("\"promptVersion\":20").contains("\"model\":\"model\"");
 	}
 
 	@Test
@@ -272,6 +272,8 @@ class RecordAnalysisServiceTest {
 		assertThat(result.getAiStatus()).isEqualTo(AiStatus.FAILED);
 	}
 
+	/** 카드 규칙을 보는 테스트가 nextAction 누락 재호출(T15)에 걸리지 않게 하는 기본 제안. */
+	private static final String FILLER_ACTION = "\"nextAction\":{\"text\":\"코드 전환을 천천히 쳐 봐요\",\"minutes\":5,\"reason\":\"전환이 느렸어요\"}";
 	private static final String BASE = "{\"title\":\"연습\",\"tags\":[],\"relatedRecordIds\":[],\"change\":null,";
 
 	/** %ID%는 분석할 기록의 id로 바뀐다(근거 id가 입력으로 준 기록이어야 해서). */
@@ -483,7 +485,7 @@ class RecordAnalysisServiceTest {
 	void analyze_sendsThisRecordIdToAi() {
 		Long hobbyId = createHobby(1L);
 		ActivityRecord current = createPendingRecord(1L, hobbyId, LocalDate.of(2026, 10, 10), "연습");
-		stubAiResponse(BASE + "\"nextAction\":null}");
+		stubAiResponse(BASE + FILLER_ACTION + "}");
 
 		service(enabledProperties()).analyze(current.getId(), 1L);
 
@@ -520,7 +522,7 @@ class RecordAnalysisServiceTest {
 	void analyze_firstRecord_sendsFirstRecordContextWithoutElapsedDays() {
 		Long hobbyId = createHobby(1L);
 		ActivityRecord current = createPendingRecord(1L, hobbyId, LocalDate.of(2026, 10, 10), "첫 연습");
-		stubAiResponse(BASE + "\"nextAction\":null}");
+		stubAiResponse(BASE + FILLER_ACTION + "}");
 
 		service(enabledProperties()).analyze(current.getId(), 1L);
 
@@ -533,7 +535,7 @@ class RecordAnalysisServiceTest {
 		Long hobbyB = createHobby(1L);
 		createPendingRecord(1L, hobbyA, LocalDate.of(2026, 10, 1), "이전 연습");
 		ActivityRecord current = createPendingRecord(1L, hobbyB, LocalDate.of(2026, 10, 10), "다른 분야 연습");
-		stubAiResponse(BASE + "\"nextAction\":null}");
+		stubAiResponse(BASE + FILLER_ACTION + "}");
 
 		service(enabledProperties()).analyze(current.getId(), 1L);
 
@@ -546,7 +548,7 @@ class RecordAnalysisServiceTest {
 		Long otherHobby = createHobby(2L);
 		createPendingRecord(2L, otherHobby, LocalDate.of(2026, 10, 9), "남의 기록");
 		ActivityRecord current = createPendingRecord(1L, hobbyId, LocalDate.of(2026, 10, 10), "내 첫 기록");
-		stubAiResponse(BASE + "\"nextAction\":null}");
+		stubAiResponse(BASE + FILLER_ACTION + "}");
 
 		service(enabledProperties()).analyze(current.getId(), 1L);
 
@@ -596,7 +598,7 @@ class RecordAnalysisServiceTest {
 		String textPart = changeText == null ? "\"text\":null," : "\"text\":\"" + changeText + "\",";
 		String supportPart = support == null ? "" : "\"support\":\"" + support + "\",";
 		return "{\"title\":\"연습\",\"tags\":[],\"relatedRecordIds\":[],\"change\":{" + textPart + supportPart
-				+ "\"evidenceRecordId\":" + evidence + "},\"nextAction\":null}";
+				+ "\"evidenceRecordId\":" + evidence + "}," + FILLER_ACTION + "}";
 	}
 
 	private ActivityRecord analyzeWithChange(String changeText, String support, boolean withPrevious) {
@@ -635,7 +637,7 @@ class RecordAnalysisServiceTest {
 		Long hobbyId = createHobby(1L);
 		ActivityRecord current = createPendingRecord(1L, hobbyId, LocalDate.of(2026, 10, 10), "Am 코드를 짚어 봤다");
 		stubAiResponse("{\"title\":\"연습\",\"tags\":[],\"relatedRecordIds\":[],\"change\":null,"
-				+ "\"nextAction\":null" + (suggestionJson == null ? "" : ",\"roadmapSuggestion\":" + suggestionJson) + "}");
+				+ FILLER_ACTION + (suggestionJson == null ? "" : ",\"roadmapSuggestion\":" + suggestionJson) + "}");
 		RecordAnalysisService service = service(enabledProperties());
 		service.setRoadmapContextSource(sourceWith(context));
 		service.analyze(current.getId(), 1L);
@@ -760,15 +762,15 @@ class RecordAnalysisServiceTest {
 	@Test
 	void change_everyReportStylePhrase_isRejected() {
 		for (String phrase : RecordAnalysisService.REPORT_STYLE_PHRASES) {
-			StoredChange change = storedChangeOf(analyzeWithChange("전환을 이어 쳤어요. " + phrase, "열 번 쳐서 멋져요", true));
+			StoredChange change = storedChangeOf(analyzeWithChange("전환을 이어 쳤어요. " + phrase, "열 번 멋져요", true));
 			assertThat(change.text()).as(phrase).isNull();
 		}
 	}
 
 	@Test
-	void change_promptVersionIsNineteenAndOldSingleSentenceResultsStillRead() {
+	void change_promptVersionIsTwentyAndOldSingleSentenceResultsStillRead() {
 		ActivityRecord result = analyzeWithChange("전환을 이어 쳤어요.", "이어 간 게 멋져요.", true);
-		assertThat(result.getAiAnalysis()).contains("\"promptVersion\":19");
+		assertThat(result.getAiAnalysis()).contains("\"promptVersion\":20");
 
 		StoredAnalysis old = service(enabledProperties()).readJson("{\"title\":\"예전\",\"tags\":[],"
 				+ "\"relatedRecordIds\":[],\"change\":{\"text\":\"지난번엔 끊겼는데 오늘은 이어 쳤어요\",\"evidenceRecordId\":1},"
@@ -784,7 +786,7 @@ class RecordAnalysisServiceTest {
 				Feeling.STUCK, false);
 		record.markAnalysisPending(LocalDateTime.now());
 		record = activityRecordRepository.save(record);
-		stubAiResponse(BASE + "\"nextAction\":null}");
+		stubAiResponse(BASE + FILLER_ACTION + "}");
 
 		service(enabledProperties()).analyze(record.getId(), 1L);
 
@@ -876,7 +878,7 @@ class RecordAnalysisServiceTest {
 		}
 		ActivityRecord current = createPendingRecord(1L, hobbyId, LocalDate.of(2026, 10, 10), "연습");
 		stubAiResponse("{\"title\":\"연습\",\"tags\":[],\"relatedRecordIds\":[],\"change\":"
-				+ changeJson.replace("%ID%", String.valueOf(current.getId())) + ",\"nextAction\":null}");
+				+ changeJson.replace("%ID%", String.valueOf(current.getId())) + "," + FILLER_ACTION + "}");
 		service(enabledProperties()).analyze(current.getId(), 1L);
 		return logs;
 	}
@@ -1381,7 +1383,7 @@ org.mockito.Mockito.clearInvocations(aiChatClient);
 	@Test
 	void nt_splitRecord_sendsDifficultyAndImprovementSeparately_withoutNote() {
 		ActivityRecord current = splitRecord("새끼손가락이 늦게 올라가요", "속도 60에서 끊기지 않았어요", Feeling.NEUTRAL);
-		stubAiResponse(BASE + "\"nextAction\":null}");
+		stubAiResponse(BASE + FILLER_ACTION + "}");
 
 		service(enabledProperties()).analyze(current.getId(), 1L);
 
@@ -1394,7 +1396,7 @@ org.mockito.Mockito.clearInvocations(aiChatClient);
 	@Test
 	void nt_legacyRecord_sendsSingleNoteOnly() {
 		ActivityRecord current = pendingRecord("F 코드를 쳤다", "예전 한 칸 메모", Feeling.NEUTRAL);
-		stubAiResponse(BASE + "\"nextAction\":null}");
+		stubAiResponse(BASE + FILLER_ACTION + "}");
 
 		service(enabledProperties()).analyze(current.getId(), 1L);
 
@@ -1449,7 +1451,7 @@ org.mockito.Mockito.clearInvocations(aiChatClient);
 
 	private static final String SWITCH_TEXT = "C→Am 전환에서 Dm→G7로 대상이 바뀌었군요.";
 	private static final String SWITCH_SUPPORT = "박자가 안 밀렸다는 게 대단해요.";
-	private static final String CRITERION_TEXT = "지난번엔 15번 중 12번 깨끗하게 쳤는데, 이번엔 20번을 박자 안 밀리게 이어 치셨군요.";
+	private static final String CRITERION_TEXT = "이어 치는 횟수가 15번에서 20번으로 많아졌어요.";
 
 	@Test
 	void t13_targetSwitchSentences_areDetected_criterionComparisonIsNot() {
@@ -1491,7 +1493,7 @@ org.mockito.Mockito.clearInvocations(aiChatClient);
 		return changeJson(text, support, 0L).replace("\"evidenceRecordId\":0", "\"evidenceRecordId\":%PREV%");
 	}
 
-	private static final String NO_CARD = BASE + "\"nextAction\":null}";
+	private static final String NO_CARD = BASE + FILLER_ACTION + "}";
 
 	/** 이전 기록(previousContent가 null이면 없음)과 이번 기록을 만들고, bodies의 %ID%·%PREV%를 채워 순서대로 AI 응답으로 쓴다. */
 	private ActivityRecord t14Analyze(Feeling feeling, String content, String difficulty, String improvement,
@@ -1579,12 +1581,12 @@ org.mockito.Mockito.clearInvocations(aiChatClient);
 	@Test
 	void t14_validComparison_isCompareCard_withSupportBelow() {
 		ActivityRecord result = t14Analyze(Feeling.NEUTRAL, "Dm→G7을 20번 쳤다", null, "박자가 안 밀렸다", "C→Am 전환을 15번 중 12번 깨끗하게 쳤다",
-				cjp("지난번엔 15번 중 12번 깨끗하게 쳤는데, 이번엔 20번을 박자 안 밀리게 이어 치셨군요.",
+				cjp("이어 치는 횟수가 15번에서 20번으로 많아졌어요.",
 						"손가락이 바빴을 텐데 박자를 지켜 낸 점이 대단해요."));
 
 		StoredChange change = storedChangeOf(result);
 		assertThat(change.cardKind()).isEqualTo("COMPARE");
-		assertThat(change.text()).startsWith("지난번엔 15번 중 12번");
+		assertThat(change.text()).startsWith("이어 치는 횟수가");
 		assertThat(change.support()).isEqualTo("손가락이 바빴을 텐데 박자를 지켜 낸 점이 대단해요.");
 		org.mockito.Mockito.verify(aiChatClient, org.mockito.Mockito.times(1)).complete(anyString(), anyString());
 	}
@@ -1640,7 +1642,7 @@ org.mockito.Mockito.clearInvocations(aiChatClient);
 	@Test
 	void t14_targetSwitch_retries_thenCorrectedChangeIsUsed() {
 		java.util.List<String> logs = captureLogs();
-		String good = "지난번엔 15번 중 12번 깨끗하게 쳤는데, 이번엔 20번을 박자 안 밀리게 이어 치셨군요.";
+		String good = "이어 치는 횟수가 15번에서 20번으로 많아졌어요.";
 
 		ActivityRecord result = t14Analyze(Feeling.NEUTRAL, "Dm→G7을 20번 쳤다", null, "박자가 안 밀렸다", "C→Am 전환을 15번 중 12번 깨끗하게 쳤다",
 				cjp("C→Am 전환에서 Dm→G7로 대상이 바뀌었군요.", "박자를 지켜 낸 점이 대단해요."),
@@ -1743,7 +1745,7 @@ org.mockito.Mockito.clearInvocations(aiChatClient);
 		assertThat(old.change().resolvedCardKind()).isEqualTo("COMFORT");
 		StoredAnalysis fresh = service(enabledProperties()).readJson("{\"title\":\"연습\",\"tags\":[],"
 				+ "\"relatedRecordIds\":[],\"change\":{\"text\":null,\"support\":\"단서가 돼요\",\"evidenceRecordId\":1,\"cardKind\":\"STRENGTH\"},"
-				+ "\"promptVersion\":19,\"model\":\"m\"}");
+				+ "\"promptVersion\":20,\"model\":\"m\"}");
 		assertThat(fresh.change().resolvedCardKind()).isEqualTo("STRENGTH");
 	}
 
@@ -1762,5 +1764,245 @@ org.mockito.Mockito.clearInvocations(aiChatClient);
 
 		assertThat(activityRecordRepository.findById(current.getId()).orElseThrow().getAiStatus()).isEqualTo(AiStatus.DONE);
 		assertThat(aiLogRepository.findAll()).extracting(l -> l.getState()).containsExactlyInAnyOrder("OK", "RETRY");
+	}
+
+	// ---- T15: 나열(NARRATION)·같은 구절 반복·nextAction 독립 ----
+
+	private static String chp(String text, String support) {
+		String t = text == null ? "null" : "\"" + text + "\"";
+		String s = support == null ? "null" : "\"" + support + "\"";
+		return "{\"text\":" + t + ",\"support\":" + s + ",\"evidenceRecordId\":%PREV%}";
+	}
+
+	private static final String PREV_CONTENT = "C→Am 전환을 15번 중 12번 깨끗하게 쳤다";
+	private static final String NARRATION_TEXT = "지난번엔 15번 중 12번 깨끗하게 쳤는데, 이번엔 20번을 박자 안 밀리게 이어 치셨군요.";
+	private static final String ONE_CHANGE_TEXT = "이어 치는 횟수가 15번에서 20번으로 많아졌어요.";
+	private static final String SLOW_ACTION = "C에서 Am으로 넘어가는 코드만 열 번 쳐 봐요";
+
+	private ActivityRecord doneCard(Long hobbyId, LocalDate date, String support, String kind) {
+		ActivityRecord r = createPendingRecord(1L, hobbyId, date, "연습 " + date);
+		r.markAnalysisDone("{\"title\":\"연습\",\"tags\":[],\"relatedRecordIds\":[],\"change\":{\"text\":null,\"support\":\"" + support
+				+ "\",\"evidenceRecordId\":" + r.getId() + ",\"cardKind\":\"" + kind + "\"},\"promptVersion\":19,\"model\":\"m\"}");
+		return activityRecordRepository.save(r);
+	}
+
+	@Test
+	void t15_narrationDetection_listsTwoRecordsWithoutOneChange() {
+		assertThat(RecordAnalysisService.isNarration(NARRATION_TEXT)).isTrue();
+		assertThat(RecordAnalysisService.isNarration("그때는 12번이었고 오늘은 18번이에요.")).isTrue();
+		assertThat(RecordAnalysisService.isNarration("12번 깨끗하게 쳤고 이번엔 박자를 지켰어요.")).isTrue();
+		assertThat(RecordAnalysisService.isNarration("앞서 15번 쳤는데 오늘 20번 쳤어요.")).isTrue();
+		assertThat(RecordAnalysisService.isNarration(ONE_CHANGE_TEXT)).isFalse();
+		assertThat(RecordAnalysisService.isNarration("지난번보다 이번에 박자가 더 안정적이에요.")).isFalse();
+		assertThat(RecordAnalysisService.isNarration("30분이던 달리기가 이제는 40분까지 이어져요.")).isFalse();
+		assertThat(RecordAnalysisService.isNarration("지난번에 막혔던 전환이 이번에는 풀렸어요.")).isFalse();
+	}
+
+	@Test
+	void t15_narrationChange_retries_thenDropsChangeAndLogs_keepsNextAction() {
+		java.util.List<String> logs = captureLogs();
+		String body = metaBody(chp(NARRATION_TEXT, null), metaAction(SLOW_ACTION, 7));
+
+		ActivityRecord result = t14Analyze(Feeling.NEUTRAL, "Dm→G7을 20번 쳤다", null, "박자가 안 밀렸다", PREV_CONTENT, body, body);
+
+		assertThat(storedChangeOf(result)).isNull();
+		assertThat(result.getAiAnalysis()).contains(SLOW_ACTION);
+		assertThat(logs).anyMatch(l -> l.contains("CHANGE_DROPPED") && l.contains("reason=NARRATION"));
+		org.mockito.Mockito.verify(aiChatClient, org.mockito.Mockito.times(2)).complete(anyString(), anyString());
+	}
+
+	@Test
+	void t15_narrationChange_retryCorrectedToOneChange_isCompareCard() {
+		String first = metaBody(chp(NARRATION_TEXT, null), metaAction(SLOW_ACTION, 7));
+		String second = metaBody(chp(ONE_CHANGE_TEXT, null), "null");
+
+		ActivityRecord result = t14Analyze(Feeling.NEUTRAL, "Dm→G7을 20번 쳤다", null, "박자가 안 밀렸다", PREV_CONTENT, first, second);
+
+		assertThat(storedChangeOf(result).cardKind()).isEqualTo("COMPARE");
+		assertThat(storedChangeOf(result).text()).isEqualTo(ONE_CHANGE_TEXT);
+		// 재호출 응답에 nextAction이 없어도 첫 응답에서 통과한 것을 유지한다(T11 병합).
+		assertThat(result.getAiAnalysis()).contains(SLOW_ACTION);
+	}
+
+	@Test
+	void t15_phraseExtraction_isFourWordWindowsPerSentence() {
+		assertThat(RecordAnalysisService.fourWordPhrases("어디가 늦는지 적어 둔 게 도움이 돼요. 좋아요"))
+				.containsExactly("어디가 늦는지 적어 둔", "늦는지 적어 둔 게", "적어 둔 게 도움이", "둔 게 도움이 돼요");
+		assertThat(RecordAnalysisService.fourWordPhrases("세 단어 문장")).isEmpty();
+		assertThat(RecordAnalysisService.fourWordPhrases(null)).isEmpty();
+	}
+
+	@Test
+	void t15_avoidPhrases_areMostFrequentFirst_atMostTwelve() {
+		java.util.List<java.util.Set<String>> cards = new java.util.ArrayList<>();
+		for (int i = 0; i < 5; i++) {
+			java.util.Set<String> card = new java.util.LinkedHashSet<>();
+			card.add("공통 구절 하나 둘");
+			for (int j = 0; j < 4; j++) {
+				card.add("카드" + i + " 고유 구절" + j + " 입니다");
+			}
+			cards.add(card);
+		}
+		java.util.List<String> avoid = RecordAnalysisService.avoidPhrasesOf(cards);
+
+		assertThat(avoid).hasSize(12).first().isEqualTo("공통 구절 하나 둘");
+		assertThat(RecordAnalysisService.repeatsPhrases("공통 구절 하나 둘 입니다", avoid, cards)).isTrue();
+		assertThat(RecordAnalysisService.repeatsPhrases("완전히 새로운 문장을 써요", avoid, cards)).isFalse();
+	}
+
+	@Test
+	void t15_repeatRule_twoAvoidedPhrases_orOnePhraseInTwoRecentCards() {
+		java.util.Set<String> a = new java.util.LinkedHashSet<>(RecordAnalysisService.fourWordPhrases("어디가 늦는지 적어 둔 게 도움이 돼요"));
+		java.util.Set<String> b = new java.util.LinkedHashSet<>(RecordAnalysisService.fourWordPhrases("막힌 곳을 적어 둔 게 도움이 돼요"));
+		java.util.List<java.util.Set<String>> recent = java.util.List.of(a, b);
+
+		// 같은 구절("적어 둔 게 도움이")이 최근 카드 2개에 이미 있다
+		assertThat(RecordAnalysisService.repeatsPhrases("오늘도 적어 둔 게 도움이 되죠", java.util.List.of(), recent)).isTrue();
+		// avoidPhrases와 2개 겹친다
+		assertThat(RecordAnalysisService.repeatsPhrases("어디가 늦는지 적어 둔 게 다음 단서예요",
+				java.util.List.of("어디가 늦는지 적어 둔", "늦는지 적어 둔 게"), java.util.List.of())).isTrue();
+	}
+
+	@Test
+	void t15_payload_serializesAvoidPhrases_onlyWhenPresent() throws Exception {
+		com.fasterxml.jackson.databind.ObjectMapper mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+		AnalysisPayload with = new AnalysisPayload(new AnalysisHobbyInput("기타", "목표"),
+				new AnalysisRecordInput("d", "c", null, "f", 5, 1L, "NEUTRAL", false), java.util.List.of(),
+				new AnalysisContext(true, null), null, java.util.List.of("어디가 늦는지 적어 둔"));
+		AnalysisPayload without = new AnalysisPayload(new AnalysisHobbyInput("기타", "목표"),
+				new AnalysisRecordInput("d", "c", null, "f", 5, 1L, "NEUTRAL", false), java.util.List.of());
+
+		assertThat(mapper.writeValueAsString(with)).contains("\"avoidPhrases\":[\"어디가 늦는지 적어 둔\"]");
+		assertThat(mapper.writeValueAsString(without)).doesNotContain("avoidPhrases");
+	}
+
+	@Test
+	void t15_recentCards_lastFiveNonComfort_goIntoAvoidPhrases_andOlderOnesDoNot() {
+		Long other = createHobby(1L);
+		doneCard(other, LocalDate.of(2026, 9, 1), "가장 오래된 카드의 문장 입니다", "STRENGTH");
+		doneCard(other, LocalDate.of(2026, 9, 2), "둘째 카드의 고유한 문장 입니다", "STRENGTH");
+		doneCard(other, LocalDate.of(2026, 9, 3), "위로 카드는 빠져야 하는 문장 입니다", "COMFORT");
+		doneCard(other, LocalDate.of(2026, 9, 4), "셋째 카드의 고유한 문장 입니다", "STRENGTH");
+		doneCard(other, LocalDate.of(2026, 9, 5), "넷째 카드의 고유한 문장 입니다", "STRENGTH");
+		doneCard(other, LocalDate.of(2026, 9, 6), "다섯째 카드의 고유한 문장 입니다", "STRENGTH");
+		doneCard(other, LocalDate.of(2026, 9, 7), "여섯째 카드의 고유한 문장 입니다", "STRENGTH");
+
+		t14Analyze(Feeling.NEUTRAL, CASE1, null, null, null, NO_CARD);
+
+		String prompt = capturedUserPrompt();
+		assertThat(prompt).contains("\"avoidPhrases\"").contains("여섯째 카드의 고유한").contains("둘째 카드의 고유한");
+		assertThat(prompt).doesNotContain("가장 오래된 카드의").doesNotContain("위로 카드는 빠져야");
+	}
+
+	@Test
+	void t15_repeatedPhrases_retryOnce_thenSupportIsDropped_withLog() {
+		java.util.List<String> logs = captureLogs();
+		Long other = createHobby(1L);
+		String support = "어디가 늦는지 적어 둔 게 도움이 돼요.";
+		doneCard(other, LocalDate.of(2026, 9, 1), support, "STRENGTH");
+		doneCard(other, LocalDate.of(2026, 9, 2), support, "STRENGTH");
+		String repeated = metaBody(chp(null, support), metaAction(SLOW_ACTION, 7));
+
+		ActivityRecord result = t14Analyze(Feeling.NEUTRAL, CASE1, "어디가 늦는지 모르겠다", null, null, repeated, repeated);
+
+		assertThat(storedChangeOf(result)).isNull();
+		assertThat(result.getAiAnalysis()).contains(SLOW_ACTION);
+		assertThat(logs).anyMatch(l -> l.contains("STYLE_VIOLATION") && l.contains("rule=REPEAT_PHRASE"));
+		assertThat(logs).noneMatch(l -> l.contains(support));
+		org.mockito.Mockito.verify(aiChatClient, org.mockito.Mockito.times(2)).complete(anyString(), anyString());
+	}
+
+	@Test
+	void t15_repeatedPhrases_retryWithNewSentence_isUsed() {
+		Long other = createHobby(1L);
+		String support = "어디가 늦는지 적어 둔 게 도움이 돼요.";
+		doneCard(other, LocalDate.of(2026, 9, 1), support, "STRENGTH");
+		doneCard(other, LocalDate.of(2026, 9, 2), support, "STRENGTH");
+		String fresh = "막힌 곳을 써 둔 덕분에 연습할 지점이 선명해져요.";
+
+		ActivityRecord result = t14Analyze(Feeling.NEUTRAL, CASE1, "어디가 늦는지 모르겠다", null, null,
+				metaBody(chp(null, support), metaAction(SLOW_ACTION, 7)), metaBody(chp(null, fresh), "null"));
+
+		assertThat(storedChangeOf(result).support()).isEqualTo(fresh);
+		assertThat(result.getAiAnalysis()).contains(SLOW_ACTION);
+	}
+
+	@Test
+	void t15_comfortCard_isExcludedFromRepeatCheck() {
+		Long other = createHobby(1L);
+		String support = "졸린 날에 4쪽을 읽으셨군요. 이런 날은 그 정도면 충분해요.";
+		doneCard(other, LocalDate.of(2026, 9, 1), support, "COMFORT");
+		doneCard(other, LocalDate.of(2026, 9, 2), support, "COMFORT");
+
+		ActivityRecord result = analyzeSequence("독서", "매일 읽기", "졸려서 4쪽 읽었다", "졸렸다", Feeling.STUCK,
+				metaBody(chg(support), metaAction("잠들기 전 5분만 책을 펼쳐 읽어 봐요", 5)));
+
+		assertThat(storedChangeOf(result).support()).isEqualTo(support);
+		org.mockito.Mockito.verify(aiChatClient, org.mockito.Mockito.times(1)).complete(anyString(), anyString());
+	}
+
+	@Test
+	void t15_cardKindNone_stillSavesNextAction() {
+		ActivityRecord result = t14Analyze(Feeling.NEUTRAL, CASE1, null, null, null, metaBody("null", metaAction(SLOW_ACTION, 7)));
+
+		assertThat(storedChangeOf(result)).isNull();
+		assertThat(result.getAiAnalysis()).contains(SLOW_ACTION);
+		org.mockito.Mockito.verify(aiChatClient, org.mockito.Mockito.times(1)).complete(anyString(), anyString());
+	}
+
+	@Test
+	void t15_comfortCard_savesNextAction_andFallbackCardKeepsIt() {
+		ActivityRecord withCard = analyzeSequence("독서", "매일 읽기", "졸려서 4쪽 읽었다", "졸렸다", Feeling.STUCK,
+				metaBody(chg("졸린 날에 4쪽을 읽으셨군요. 이런 날은 그 정도면 충분해요."), metaAction("잠들기 전 5분만 책을 펼쳐 읽어 봐요", 5)));
+		assertThat(storedChangeOf(withCard).cardKind()).isEqualTo("COMFORT");
+		assertThat(withCard.getAiAnalysis()).contains("잠들기 전 5분만 책을 펼쳐 읽어 봐요");
+
+		// AI가 카드를 비웠을 때 서버가 위로 문장을 채워도 nextAction은 그대로다.
+		ActivityRecord noCard = analyzeSequence("독서", "매일 읽기", "졸려서 4쪽 읽었다", "졸렸다", Feeling.STUCK,
+				metaBody("null", metaAction("잠들기 전 5분만 책을 펼쳐 읽어 봐요", 5)));
+		assertThat(storedChangeOf(noCard).cardKind()).isEqualTo("COMFORT");
+		assertThat(noCard.getAiAnalysis()).contains("잠들기 전 5분만 책을 펼쳐 읽어 봐요");
+	}
+
+	@Test
+	void t15_readingCase_missingNextAction_isRetriedAndFilled() {
+		java.util.List<String> logs = captureLogs();
+		String comfort = chg("졸린 날에 4쪽을 읽으셨군요. 이런 날은 그 정도면 충분해요.");
+
+		// 예전에는 첫 응답의 nextAction이 비어 있으면 META 위반이 아닌 한 재호출 없이 카드만 남았다.
+		ActivityRecord result = analyzeSequence("독서", "매일 읽기", "졸려서 4쪽 읽었다", "졸렸다", Feeling.STUCK,
+				metaBody(comfort, "null"), metaBody(comfort, metaAction("잠들기 전 5분만 책을 펼쳐 읽어 봐요", 5)));
+
+		assertThat(result.getAiAnalysis()).contains("잠들기 전 5분만 책을 펼쳐 읽어 봐요");
+		assertThat(storedChangeOf(result).cardKind()).isEqualTo("COMFORT");
+		assertThat(logs).anyMatch(l -> l.contains("SUPPORT_RETRY") && l.contains("nextAction이 없어요"));
+		org.mockito.Mockito.verify(aiChatClient, org.mockito.Mockito.times(2)).complete(anyString(), anyString());
+	}
+
+	@Test
+	void t15_allReasonsTogether_stillUseASingleRetry() {
+		Long other = createHobby(1L);
+		String support = "어디가 늦는지 적어 둔 게 도움이 돼요.";
+		doneCard(other, LocalDate.of(2026, 9, 1), support, "STRENGTH");
+		doneCard(other, LocalDate.of(2026, 9, 2), support, "STRENGTH");
+		String bad = metaBody(chp(NARRATION_TEXT, support), "null");
+
+		t14Analyze(Feeling.NEUTRAL, "Dm→G7을 20번 쳤다", "어디가 늦는지 모르겠다", "박자가 안 밀렸다", PREV_CONTENT, bad, bad, bad);
+
+		org.mockito.Mockito.verify(aiChatClient, org.mockito.Mockito.times(2)).complete(anyString(), anyString());
+	}
+
+	@Test
+	void t15_weakRestate_isOnlyASoftLog() {
+		java.util.List<String> logs = captureLogs();
+		AnalysisRecordInput record = new AnalysisRecordInput("d", "어디가 늦는지 적어 둔 게", null, "f", 5, 1L, "NEUTRAL", false);
+
+		assertThat(RecordAnalysisService.restatesWeakly("어디가 늦는지 적어 둔 게 도움이 돼요", record)).isTrue();
+		assertThat(RecordAnalysisService.restatesWeakly("막힌 곳을 써 둔 덕분에 연습 지점이 선명해져요", record)).isFalse();
+
+		ActivityRecord result = t14Analyze(Feeling.NEUTRAL, "어디가 늦는지 적어 둔 게 많다", null, null, null,
+				cj(null, "어디가 늦는지 적어 둔 게 도움이 돼요."));
+		assertThat(storedChangeOf(result).support()).isEqualTo("어디가 늦는지 적어 둔 게 도움이 돼요.");
+		assertThat(logs).anyMatch(l -> l.contains("STYLE_SOFT") && l.contains("rule=RESTATE_WEAK"));
 	}
 }
