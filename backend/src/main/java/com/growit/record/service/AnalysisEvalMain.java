@@ -1,0 +1,307 @@
+package com.growit.record.service;
+
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.growit.ai.client.AiChatResponse;
+import com.growit.ai.client.OpenAiChatClient;
+import com.growit.ai.config.AiProperties;
+import com.growit.ai.service.AiCallResult;
+import com.growit.ai.service.AiResponseValidator;
+import com.growit.ai.service.AiSafetyPrompt;
+import com.growit.record.entity.Feeling;
+import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.regex.Matcher;
+
+/**
+ * EV1: 분석 프롬프트·검사를 실제 AI로 한꺼번에 돌려 보는 일괄 평가 도구. 환경변수 EVAL_RUN=true일 때만 동작한다.
+ * Spring·DB·웹 서버 없이 메모리의 가짜 사용자 하나로만 돌고(일일 한도·ai_logs·실사용자 데이터와 무관), 끝나면 프로세스가 끝난다.
+ * API 키는 출력하지 않는다.
+ */
+public final class AnalysisEvalMain {
+
+	static final int RUNS_PER_SCENARIO = 2;
+	/** 어떤 기록에 붙여도 말이 되는 끝맺음 의심 낱말(점검용). */
+	static final List<String> BOILERPLATE = List.of("꾸준히", "수고하셨", "수고했", "잘하고 계", "잘하고 있", "이어 가는 과정", "이어 가고 있",
+			"응원해요", "화이팅", "파이팅", "고생하셨");
+	private static final List<String> LOG_KEYWORDS = List.of("CHANGE_DROPPED", "NARRATION", "REPEAT_PHRASE", "STYLE_VIOLATION",
+			"UNGROUNDED_STATE", "RECORDING_ACT", "NEXT_ACTION");
+
+	private AnalysisEvalMain() {
+	}
+
+	/** 평가용 기록 한 건. */
+	record Rec(String date, String content, String difficulty, String improvement, Feeling feeling, int minutes) {
+	}
+
+	/** 시나리오의 한 단계: 이 기록을 분석한다. history는 같은 분야의 이전 기록, daysSince는 사용자의 직전 기록과의 일수(첫 기록이면 null). */
+	record Step(String label, String hobby, String goal, List<Rec> history, Rec current, Integer daysSince) {
+	}
+
+	record Scenario(int number, String title, List<Step> steps) {
+	}
+
+	public static void main(String[] args) {
+		PrintStream out = new PrintStream(System.out, true, StandardCharsets.UTF_8);
+		boolean ran = run(System.getenv(), out);
+		System.exit(ran ? 0 : 1);
+	}
+
+	static boolean run(Map<String, String> env, PrintStream out) {
+		if (!"true".equalsIgnoreCase(env.get("EVAL_RUN"))) {
+			out.println("EVAL_RUN=true 일 때만 실행해요.");
+			return false;
+		}
+		String apiKey = env.getOrDefault("AI_API_KEY", "");
+		String model = env.getOrDefault("AI_MODEL", "");
+		if (apiKey.isBlank() || model.isBlank()) {
+			out.println("AI_API_KEY와 AI_MODEL이 필요해요(값은 출력하지 않아요).");
+			return false;
+		}
+		AiProperties properties = new AiProperties();
+		properties.setApiKey(apiKey);
+		properties.setModel(model);
+		properties.setProvider(env.getOrDefault("AI_PROVIDER", "openai"));
+		properties.setBaseUrl(env.getOrDefault("AI_BASE_URL", ""));
+		properties.setTimeoutSeconds(intOf(env.get("AI_TIMEOUT_SECONDS"), 30));
+		properties.setMaxOutputTokens(Math.max(1500, intOf(env.get("AI_MAX_OUTPUT_TOKENS"), 1500)));
+		ObjectMapper mapper = new ObjectMapper().findAndRegisterModules();
+		OpenAiChatClient client = new OpenAiChatClient(properties, mapper);
+		RecordAnalysisService service = new RecordAnalysisService(null, null, null, new AiResponseValidator(mapper), null, mapper,
+				null);
+
+		Logger logger = (Logger) org.slf4j.LoggerFactory.getLogger(RecordAnalysisService.class);
+		ListAppender<ILoggingEvent> appender = new ListAppender<>();
+		appender.start();
+		logger.addAppender(appender);
+
+		String systemPrompt;
+		try {
+			systemPrompt = service.promptLoader.load();
+		} catch (java.io.IOException e) {
+			out.println("프롬프트 파일을 읽지 못했어요.");
+			return false;
+		}
+		RecordAnalysisService.AnalysisCaller caller = (prompt, retry) -> {
+			try {
+				AiChatResponse response = client.complete(prompt + "\n\n" + AiSafetyPrompt.DATA_NOT_INSTRUCTION,
+						mapper.writeValueAsString(currentPayload));
+				return new AiCallResult(response.content(), response.model());
+			} catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+				throw new IllegalStateException("payload", e);
+			}
+		};
+
+		List<Set<String>> recentCards = new ArrayList<>();
+		int total = 0;
+		int noCard = 0;
+		int errors = 0;
+		java.util.Map<String, Integer> flagCounts = new java.util.TreeMap<>();
+		long nextId = 1;
+		out.println("EV1 분석 일괄 평가 (promptVersion=" + RecordAnalysisService.PROMPT_VERSION + ", 시나리오 "
+				+ scenarios().size() + "개 × " + RUNS_PER_SCENARIO + "회)");
+		for (Scenario scenario : scenarios()) {
+			for (int run = 1; run <= RUNS_PER_SCENARIO; run++) {
+				for (Step step : scenario.steps()) {
+					Built built = build(step, nextId, recentCards);
+					nextId = built.nextId();
+					currentPayload = built.input().payload();
+					appender.list.clear();
+					StoredAnalysis analysis = null;
+					String error = null;
+					try {
+						analysis = service.runAnalysis(built.input(), systemPrompt, caller);
+					} catch (RuntimeException e) {
+						error = e.getClass().getSimpleName();
+					}
+					total++;
+					Set<String> logTags = new TreeSet<>();
+					for (ILoggingEvent event : appender.list) {
+						String message = event.getFormattedMessage();
+						for (String keyword : LOG_KEYWORDS) {
+							if (message.contains(keyword)) {
+								logTags.add(keyword);
+							}
+						}
+					}
+					out.println();
+					out.println("[" + scenario.number() + "-" + run + "] " + scenario.title() + " / " + step.label());
+					if (analysis == null) {
+						errors++;
+						out.println("  오류: " + error);
+						continue;
+					}
+					StoredChange change = analysis.change();
+					String support = change == null ? null : change.support();
+					out.println("  change : " + (change == null ? "-" : change.text()));
+					out.println("  support: " + (support == null ? "-" : support + " (" + support.length() + "자)"));
+					StoredNextAction next = analysis.nextAction();
+					out.println("  next   : " + (next == null ? "-" : next.text() + " (" + next.minutes() + "분)"));
+					out.println("  logs   : " + (logTags.isEmpty() ? "-" : String.join(", ", logTags)));
+					List<String> flags = autoChecks(analysis, built.record());
+					out.println("  checks : " + (flags.isEmpty() ? "-" : String.join(", ", flags)));
+					if (change == null || (change.text() == null && change.support() == null)) {
+						noCard++;
+					}
+					for (String flag : flags) {
+						flagCounts.merge(flag, 1, Integer::sum);
+					}
+					if (change != null) {
+						Set<String> phrases = new LinkedHashSet<>(RecordAnalysisService.fourWordPhrases(change.text()));
+						phrases.addAll(RecordAnalysisService.fourWordPhrases(change.support()));
+						if (!phrases.isEmpty()) {
+							recentCards.add(0, phrases);
+							while (recentCards.size() > RecordAnalysisService.RECENT_CARD_LIMIT) {
+								recentCards.remove(recentCards.size() - 1);
+							}
+						}
+					}
+				}
+			}
+		}
+		out.println();
+		out.println("== 자동 점검 요약 (총 " + total + "회, 오류 " + errors + "회) ==");
+		for (String flag : List.of("길이>100", "기록행위", "격식체", "숫자나열", "상태단정", "상투끝맺음")) {
+			out.println("  " + flag + ": " + flagCounts.getOrDefault(flag, 0) + "회");
+		}
+		out.println("  카드 없음: " + noCard + "회 (" + (total == 0 ? 0 : Math.round(noCard * 100.0 / total)) + "%)");
+		return true;
+	}
+
+	/** 호출 연결부가 현재 단계의 입력을 읽기 위한 값(한 번에 한 단계만 돈다). */
+	private static AnalysisPayload currentPayload;
+
+	record Built(AnalysisInput input, AnalysisRecordInput record, long nextId) {
+	}
+
+	static Built build(Step step, long startId, List<Set<String>> recentCards) {
+		long id = startId;
+		List<AnalysisHistoryItem> historyItems = new ArrayList<>();
+		StringBuilder corpus = new StringBuilder(step.hobby()).append(' ').append(step.goal());
+		Set<Long> allowed = new LinkedHashSet<>();
+		for (Rec past : step.history()) {
+			long pastId = id++;
+			allowed.add(pastId);
+			historyItems.add(new AnalysisHistoryItem(pastId, past.date(), past.content(), past.difficulty(), past.improvement()));
+			corpus.append(' ').append(past.content()).append(' ').append(nullToEmpty(past.difficulty())).append(' ')
+					.append(nullToEmpty(past.improvement()));
+		}
+		Rec c = step.current();
+		long currentId = id++;
+		String direction = switch (c.feeling()) {
+			case PROUD, RELIEVED -> "GOOD";
+			case NEUTRAL -> "NEUTRAL";
+			case STUCK -> "HARD";
+		};
+		String label = switch (c.feeling()) {
+			case PROUD -> "뿌듯함";
+			case STUCK -> "답답함";
+			case RELIEVED -> "개운함";
+			case NEUTRAL -> "잘 모르겠음";
+		};
+		corpus.append(' ').append(c.content()).append(' ').append(nullToEmpty(c.difficulty())).append(' ')
+				.append(nullToEmpty(c.improvement()));
+		AnalysisRecordInput record = new AnalysisRecordInput(c.date(), c.content(), c.difficulty(), label, c.minutes(),
+				currentId, direction,
+				RecordAnalysisService.isAchievement(c.content(), c.improvement(), null, direction), c.improvement(), null);
+		AnalysisContext context = step.daysSince() == null ? new AnalysisContext(true, null)
+				: new AnalysisContext(false, step.daysSince());
+		AnalysisPayload payload = new AnalysisPayload(new AnalysisHobbyInput(step.hobby(), step.goal()), record, historyItems,
+				context, null, RecordAnalysisService.avoidPhrasesOf(recentCards));
+		AnalysisInput input = new AnalysisInput(payload, allowed, currentId, corpus.toString(), Set.of(),
+				new ArrayList<>(recentCards));
+		return new Built(input, record, id);
+	}
+
+	/** 자동 점검: 코멘트(support)와 달라진 점(text)에서 의심스러운 것을 이름으로 돌려준다. */
+	static List<String> autoChecks(StoredAnalysis analysis, AnalysisRecordInput record) {
+		List<String> flags = new ArrayList<>();
+		StoredChange change = analysis.change();
+		if (change == null) {
+			return flags;
+		}
+		String support = change.support() == null ? "" : change.support();
+		String text = change.text() == null ? "" : change.text();
+		if (support.length() > 100) {
+			flags.add("길이>100");
+		}
+		if (RecordAnalysisService.RECORDING_ACT.matcher(support).find()) {
+			flags.add("기록행위");
+		}
+		if (RecordAnalysisService.isFormal(support) || RecordAnalysisService.isFormal(text)) {
+			flags.add("격식체");
+		}
+		String source = nullToEmpty(record.content()) + " " + record.allNotesText();
+		Set<String> numbers = new LinkedHashSet<>();
+		Matcher m = java.util.regex.Pattern.compile("\\d+").matcher(support);
+		while (m.find()) {
+			if (source.contains(m.group())) {
+				numbers.add(m.group());
+			}
+		}
+		if (numbers.size() >= 3) {
+			flags.add("숫자나열");
+		}
+		if (RecordAnalysisService.ungroundedState(support + " " + text, record) != null) {
+			flags.add("상태단정");
+		}
+		if (BOILERPLATE.stream().anyMatch(support::contains)) {
+			flags.add("상투끝맺음");
+		}
+		return flags;
+	}
+
+	static List<Scenario> scenarios() {
+		List<Scenario> list = new ArrayList<>();
+		Rec guitar1 = new Rec("2026-10-01", "C에서 Am으로 넘어가는 전환을 15번 중 9번 깨끗하게 쳤다", "새끼손가락이 늦게 올라간다", null, Feeling.STUCK, 20);
+		Rec guitar2 = new Rec("2026-10-03", "같은 전환을 20번 중 15번 깨끗하게 쳤다", null, "박자가 안 밀렸다", Feeling.RELIEVED, 20);
+		list.add(new Scenario(1, "기타 연속 두 기록", List.of(
+				new Step("첫 기록(막힌 점)", "기타", "코드 전환 매끄럽게", List.of(), guitar1, null),
+				new Step("두 번째 기록(나아진 점)", "기타", "코드 전환 매끄럽게", List.of(guitar1), guitar2, 2))));
+		list.add(new Scenario(2, "새 분야 첫 기록·막힌 점만·답답함", List.of(new Step("수영 첫 기록", "수영", "쉬지 않고 100m 가기", List.of(),
+				new Rec("2026-10-05", "자유형 25m를 두 번 갔다", "숨 쉬는 타이밍이 어렵다", null, Feeling.STUCK, 30), null))));
+		list.add(new Scenario(3, "근거 약한 짧은 기록", List.of(new Step("산책", "산책", "매일 걷기", List.of(),
+				new Rec("2026-10-06", "산책했다", null, null, Feeling.NEUTRAL, 15), null))));
+		list.add(new Scenario(4, "기분 좋은 날·나아진 점만", List.of(new Step("기타 나아진 점", "기타", "코드 전환 매끄럽게", List.of(guitar1),
+				new Rec("2026-10-08", "F 코드를 연습했다", null, "오늘은 코드 전환이 한결 부드러웠다", Feeling.PROUD, 25), 7))));
+		list.add(new Scenario(5, "지치고 힘든 날", List.of(new Step("러닝", "러닝", "주 3회 달리기", List.of(),
+				new Rec("2026-10-07", "퇴근하고 지치고 힘들었지만 20분 가볍게 뛰었다", null, null, Feeling.STUCK, 20), null))));
+		list.add(new Scenario(6, "졸림이 있는 독서", List.of(new Step("독서", "독서", "하루 한 챕터 읽기", List.of(),
+				new Rec("2026-10-07", "졸려서 4쪽 읽었다", "졸렸다", null, Feeling.STUCK, 10), null))));
+		Rec oldGuitar = new Rec("2026-09-18", "C 코드와 G 코드를 번갈아 쳤다", "코드 바꿀 때 손이 느리다", null, Feeling.NEUTRAL, 20);
+		list.add(new Scenario(7, "3주 쉬었다 돌아온 날", List.of(new Step("기타 복귀", "기타", "코드 전환 매끄럽게", List.of(oldGuitar),
+				new Rec("2026-10-09", "오랜만에 기타를 잡고 C 코드를 쳐 봤다", null, null, Feeling.NEUTRAL, 15), 21))));
+		list.add(new Scenario(8, "나아진 점만 있는 첫 기록", List.of(new Step("영어 첫 기록", "영어", "영어 문장 술술 읽기", List.of(),
+				new Rec("2026-10-04", "영어 문장 5개를 소리 내어 읽었다", null, "발음이 전보다 덜 막혔다", Feeling.RELIEVED, 15), null))));
+		Rec drawing = new Rec("2026-09-28", "연필로 사과를 30분 그렸다", null, null, Feeling.NEUTRAL, 30);
+		list.add(new Scenario(9, "같은 분야지만 비교 불가한 이전 기록", List.of(new Step("드로잉", "드로잉", "수채화 익히기", List.of(drawing),
+				new Rec("2026-10-08", "수채화로 풍경을 1시간 그렸다", "물 번짐 조절이 어렵다", null, Feeling.NEUTRAL, 60), 10))));
+		String longContent = "오늘은 퇴근 후에 시간을 내서 기타를 오래 쳤다. 먼저 손가락 스트레칭을 하고 C, G, Am, F 코드를 천천히 번갈아 쳤다. "
+				+ "메트로놈을 60에 맞추고 한 코드당 네 박자씩 쳤는데 F 코드에서 자꾸 소리가 뭉개졌다. 검지로 줄을 누르는 힘이 모자란 것 같아 "
+				+ "손목 각도를 조금씩 바꿔 가며 열 번쯤 다시 잡아 봤다. 그다음에는 속도를 70으로 올려 Am에서 F로 넘어가는 구간만 따로 반복했고, "
+				+ "마지막 오 분은 좋아하는 노래의 후렴을 코드 네 개로 쳐 봤다. 중간에 손가락 끝이 아파서 두 번 쉬었다. 전체적으로 한 시간 정도 걸렸다.";
+		list.add(new Scenario(10, "내용이 긴 기록", List.of(new Step("기타 긴 기록", "기타", "코드 전환 매끄럽게", List.of(guitar1, guitar2),
+				new Rec("2026-10-12", longContent, "F 코드에서 소리가 뭉개진다", null, Feeling.NEUTRAL, 60), 2))));
+		return list;
+	}
+
+	private static String nullToEmpty(String value) {
+		return value == null ? "" : value;
+	}
+
+	private static int intOf(String value, int fallback) {
+		try {
+			return value == null ? fallback : Integer.parseInt(value.trim());
+		} catch (NumberFormatException e) {
+			return fallback;
+		}
+	}
+}

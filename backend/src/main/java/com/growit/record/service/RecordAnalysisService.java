@@ -45,7 +45,7 @@ public class RecordAnalysisService {
 	private static final int TAGS_MAX_COUNT = 3;
 	private static final int RELATED_MAX_COUNT = 2;
 	private static final int CHANGE_TEXT_MAX = 90;
-	private static final int SUPPORT_TEXT_MAX = 150;
+	private static final int SUPPORT_TEXT_MAX = 100;
 	private static final int NEXT_ACTION_TEXT_MAX = 80;
 	private static final int NEXT_ACTION_MIN_MINUTES = 5;
 	private static final int NEXT_ACTION_MAX_MINUTES = 10;
@@ -145,7 +145,7 @@ public class RecordAnalysisService {
 	private static final java.util.regex.Pattern DIGITS = java.util.regex.Pattern.compile("\\d+");
 	private static final String PROMPT_RESOURCE_NAME = "record-analysis-system.txt";
 	/** prompts/record-analysis-system.txt의 내용을 바꿀 때마다 올린다. 저장된 결과가 어떤 지시문으로 만들어졌는지 추적하기 위해서다. */
-	static final int PROMPT_VERSION = 24;
+	static final int PROMPT_VERSION = 25;
 
 	private final ActivityRecordRepository activityRecordRepository;
 	private final HobbyRepository hobbyRepository;
@@ -228,37 +228,8 @@ public class RecordAnalysisService {
 		StoredAnalysis analysis;
 		String failReason = null;
 		try {
-			AiCallResult result = aiCallService.call(userId, AiResultType.ANALYSIS, systemPrompt, input.payload());
-			ValidationOutcome outcome = validateOutcome(result.content(), input.allowedHistoryIds(), result.model(),
-					input.recordId(), input.corpus(), input.roadmapItemIds(), input.payload().record(),
-					input.payload().hobby(), historyTextOf(input), repeatOf(input));
-			if (outcome.supportIssue() != null || outcome.textIssue() != null || outcome.nextActionMeta() != null
-					|| outcome.styleRule() != null || outcome.analysis().nextAction() == null) {
-				outcome = retryForSupport(userId, systemPrompt, input, outcome);
-			}
-			if (outcome.styleRule() != null && outcome.supportIssue() == null) {
-				// 재호출 뒤에도 말투 규칙을 어기면 그대로 저장하고 로그만 남긴다(사용자 글은 남기지 않는다).
-				log.warn("STYLE_SOFT recordId={} rule={}", input.recordId(), outcome.styleRule());
-			}
-			if (outcome.nextActionMeta() != null) {
-				// 재호출 뒤에도 부가 작업 제안이면 nextAction만 버렸다(대체 문장 없음). 사용자 글은 로그에 남기지 않는다.
-				log.warn("NEXT_ACTION_DROPPED recordId={} reason=META matched={}", input.recordId(),
-						outcome.nextActionMeta());
-			}
-			if (outcome.analysis().nextAction() == null) {
-				// 카드가 안 뜬 이유를 운영에서 볼 수 있게 한다(사용자 글은 남기지 않는다).
-				String drop = outcome.nextActionDrop();
-				String cause = drop == null ? "UNKNOWN" : "MISSING".equals(drop) ? "FIRST_MISSING"
-						: "RETRY_LOST".equals(drop) ? "RETRY_LOST" : "DROPPED_" + drop;
-				log.warn("NEXT_ACTION_MISSING recordId={} cause={}", input.recordId(), cause);
-			}
-			analysis = outcome.supportIssue() == null ? outcome.analysis() : withFallbackSupport(outcome, input);
-			if (analysis.change() == null || analysis.change().text() == null) {
-				String drop = outcome.changeDrop();
-				String cause = input.payload().context().isFirstRecord() && (drop == null || "AI_NULL".equals(drop))
-						? "NO_PREVIOUS" : drop == null ? "AI_NULL" : drop;
-				log.warn("CHANGE_NULL recordId={} cause={}", input.recordId(), cause);
-			}
+			analysis = runAnalysis(input, systemPrompt,
+					(prompt, retry) -> aiCallService.call(userId, AiResultType.ANALYSIS, prompt, input.payload(), retry));
 		} catch (AiLimitException e) {
 			// 하루 한도 때문에 건너뛴 것은 화면에서 "한도"로 따로 안내하려고 실패 이유를 남긴다.
 			analysis = null;
@@ -275,11 +246,53 @@ public class RecordAnalysisService {
 		transactionTemplate.executeWithoutResult(status -> applyResult(recordId, userId, finalAnalysis, finalFailReason));
 	}
 
+	/** 분석 호출 한 번(재호출 포함)을 대신하는 연결부. 실제 서비스는 한도·로그를 거치는 AiCallService, 일괄 평가 도구는 AI 클라이언트를 직접 쓴다. */
+	@FunctionalInterface
+	interface AnalysisCaller {
+		AiCallResult call(String systemPrompt, boolean retry);
+	}
+
+	/** 호출 → 검증 → 필요하면 단일 재호출 → 대체 처리까지. DB를 쓰지 않아 일괄 평가 도구(EV1)도 그대로 쓴다. */
+	StoredAnalysis runAnalysis(AnalysisInput input, String systemPrompt, AnalysisCaller caller) {
+		AiCallResult result = caller.call(systemPrompt, false);
+		ValidationOutcome outcome = validateOutcome(result.content(), input.allowedHistoryIds(), result.model(),
+				input.recordId(), input.corpus(), input.roadmapItemIds(), input.payload().record(),
+				input.payload().hobby(), historyTextOf(input), repeatOf(input));
+		if (outcome.supportIssue() != null || outcome.textIssue() != null || outcome.nextActionMeta() != null
+				|| outcome.styleRule() != null || outcome.analysis().nextAction() == null) {
+			outcome = retryForSupport(caller, systemPrompt, input, outcome);
+		}
+		if (outcome.styleRule() != null && outcome.supportIssue() == null) {
+			// 재호출 뒤에도 말투 규칙을 어기면 그대로 저장하고 로그만 남긴다(사용자 글은 남기지 않는다).
+			log.warn("STYLE_SOFT recordId={} rule={}", input.recordId(), outcome.styleRule());
+		}
+		if (outcome.nextActionMeta() != null) {
+			// 재호출 뒤에도 부가 작업 제안이면 nextAction만 버렸다(대체 문장 없음). 사용자 글은 로그에 남기지 않는다.
+			log.warn("NEXT_ACTION_DROPPED recordId={} reason=META matched={}", input.recordId(),
+					outcome.nextActionMeta());
+		}
+		if (outcome.analysis().nextAction() == null) {
+			// 카드가 안 뜬 이유를 운영에서 볼 수 있게 한다(사용자 글은 남기지 않는다).
+			String drop = outcome.nextActionDrop();
+			String cause = drop == null ? "UNKNOWN" : "MISSING".equals(drop) ? "FIRST_MISSING"
+					: "RETRY_LOST".equals(drop) ? "RETRY_LOST" : "DROPPED_" + drop;
+			log.warn("NEXT_ACTION_MISSING recordId={} cause={}", input.recordId(), cause);
+		}
+		StoredAnalysis analysis = outcome.supportIssue() == null ? outcome.analysis() : withFallbackSupport(outcome, input);
+		if (analysis.change() == null || analysis.change().text() == null) {
+			String drop = outcome.changeDrop();
+			String cause = input.payload().context().isFirstRecord() && (drop == null || "AI_NULL".equals(drop))
+					? "NO_PREVIOUS" : drop == null ? "AI_NULL" : drop;
+			log.warn("CHANGE_NULL recordId={} cause={}", input.recordId(), cause);
+		}
+		return analysis;
+	}
+
 	/**
 	 * support가 규칙을 어겼을 때만 같은 분석을 교정 지시와 함께 한 번 더 부른다. 다시 불러도 실패하거나 호출 자체가
 	 * 막히면(한도 등) 처음 결과를 그대로 두고 support만 기본 문장으로 채운다.
 	 */
-	private ValidationOutcome retryForSupport(Long userId, String systemPrompt, AnalysisInput input,
+	private ValidationOutcome retryForSupport(AnalysisCaller caller, String systemPrompt, AnalysisInput input,
 			ValidationOutcome first) {
 		List<String> reasons = new ArrayList<>();
 		if (first.supportIssue() != null) {
@@ -310,7 +323,7 @@ public class RecordAnalysisService {
 				+ ". 같은 입력으로 규칙을 지켜 JSON 객체 하나만 다시 응답해요. 고치라는 필드 말고 다른 필드는 그대로 두고, 전체 JSON 형식을 유지해요.";
 		ValidationOutcome second;
 		try {
-			AiCallResult result = aiCallService.call(userId, AiResultType.ANALYSIS, corrected, input.payload(), true);
+			AiCallResult result = caller.call(corrected, true);
 			second = validateOutcome(result.content(), input.allowedHistoryIds(), result.model(), input.recordId(),
 					input.corpus(), input.roadmapItemIds(), input.payload().record(), input.payload().hobby(),
 					historyTextOf(input), repeatOf(input));
@@ -736,7 +749,7 @@ public class RecordAnalysisService {
 	}
 
 	private static boolean isHardCode(String code) {
-		return STYLE_UNGROUNDED_STATE.equals(code) || STYLE_REPEAT_PHRASE.equals(code) || "FORBIDDEN".equals(code) || "LENGTH".equals(code) || "NUMBER".equals(code) || "TARGET_SWITCH".equals(code);
+		return STYLE_RECORDING_ACT.equals(code) || STYLE_UNGROUNDED_STATE.equals(code) || STYLE_REPEAT_PHRASE.equals(code) || "FORBIDDEN".equals(code) || "LENGTH".equals(code) || "NUMBER".equals(code) || "TARGET_SWITCH".equals(code);
 	}
 
 	private ChangeOutcome sanitizeChange(JsonNode changeNode, Set<Long> allowedIds, Long recordId,
@@ -941,6 +954,10 @@ public class RecordAnalysisService {
 			if (unknown != null) {
 				return dropField(recordId, field, "NUMBER", node, value.length(), NUMBER_CORRECTION + "(" + unknown + ")");
 			}
+		}
+		if (requireWarm && RECORDING_ACT.matcher(value).find()) {
+			log.warn("STYLE_VIOLATION recordId={} field={} rule={}", recordId, field, STYLE_RECORDING_ACT);
+			return dropField(recordId, field, STYLE_RECORDING_ACT, node, value.length(), RECORDING_ACT_CORRECTION);
 		}
 		if (record != null) {
 			// 기록 글에 없는 상태(힘든·피곤·지친·막막·졸린 등)를 단정한 문장은 재호출로 고치게 한다. 감정 이름·방향은 근거가 아니다.
@@ -1346,6 +1363,11 @@ public class RecordAnalysisService {
 
 	static final String STYLE_UNGROUNDED_STATE = "UNGROUNDED_STATE";
 	static final String STYLE_FORMAL = "FORMAL";
+	/** 기록하는 행동을 말하는 어미·낱말(적으셨네요, 적어 두신, 기록하셨, 남기신, 쓰셨 등). 코멘트는 활동과 결과만 말한다. */
+	static final java.util.regex.Pattern RECORDING_ACT = java.util.regex.Pattern
+			.compile("적(으셨|으신|으셔|어 ?두|어 ?놓|었)|기록(하셨|하신|했|해 ?두|을 ?남)|남기(셨|신)|남긴|남겨|(?<!애)쓰셨|(?<!애)쓰신|써 ?(두|놓)");
+	static final String STYLE_RECORDING_ACT = "RECORDING_ACT";
+	static final String RECORDING_ACT_CORRECTION = "기록하는 행동(적다·기록하다·남기다·쓰다)을 말하지 않고 활동과 그 결과에 대해서만 말해요";
 	/** 상태를 단정하는 낱말 묶음. 한 묶음 안의 어느 낱말이든 기록 글에 있어야 그 묶음의 낱말을 문장에 쓸 수 있다. */
 	static final List<List<String>> STATE_GROUPS = List.of(List.of("힘든", "힘들"), List.of("피곤"),
 			List.of("지친", "지쳐", "지침", "지쳤"), List.of("막막"), List.of("졸린", "졸려", "졸렸", "졸림"), List.of("고생한"),

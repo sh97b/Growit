@@ -247,7 +247,7 @@ class RecordAnalysisServiceTest {
 		service(enabledProperties()).analyze(current.getId(), 1L);
 
 		ActivityRecord result = activityRecordRepository.findById(current.getId()).orElseThrow();
-		assertThat(result.getAiAnalysis()).contains("\"promptVersion\":24").contains("\"model\":\"model\"");
+		assertThat(result.getAiAnalysis()).contains("\"promptVersion\":25").contains("\"model\":\"model\"");
 	}
 
 	@Test
@@ -759,9 +759,9 @@ class RecordAnalysisServiceTest {
 	}
 
 	@Test
-	void change_promptVersionIsTwentyFourAndOldSingleSentenceResultsStillRead() {
+	void change_promptVersionIsTwentyFiveAndOldSingleSentenceResultsStillRead() {
 		ActivityRecord result = analyzeWithChange("전환을 이어 쳤어요.", "이어 간 게 멋져요.", true);
-		assertThat(result.getAiAnalysis()).contains("\"promptVersion\":24");
+		assertThat(result.getAiAnalysis()).contains("\"promptVersion\":25");
 
 		StoredAnalysis old = service(enabledProperties()).readJson("{\"title\":\"예전\",\"tags\":[],"
 				+ "\"relatedRecordIds\":[],\"change\":{\"text\":\"지난번엔 끊겼는데 오늘은 이어 쳤어요\",\"evidenceRecordId\":1},"
@@ -1560,13 +1560,13 @@ org.mockito.Mockito.clearInvocations(aiChatClient);
 	@Test
 	void t14_forbiddenAndLengthLimits_stayHard() {
 		java.util.List<String> logs = captureLogs();
-		String eighty = "코드 전환" + "가".repeat(145);
+		String eighty = "코드 전환" + "가".repeat(95);
 
-		StoredChange ok = storedChangeOf(t14Analyze(Feeling.NEUTRAL, CASE1, "어디가 늦는지 모르겠다", null, null, cj(null, eighty.substring(0, 150))));
-		assertThat(ok.support()).hasSize(150);
+		StoredChange ok = storedChangeOf(t14Analyze(Feeling.NEUTRAL, CASE1, "어디가 늦는지 모르겠다", null, null, cj(null, eighty.substring(0, 100))));
+		assertThat(ok.support()).hasSize(100);
 
 		ActivityRecord over = t14Analyze(Feeling.NEUTRAL, CASE1, "어디가 늦는지 모르겠다", null, null,
-				cj(null, eighty.substring(0, 150) + "요"), cj(null, eighty.substring(0, 150) + "요"));
+				cj(null, eighty.substring(0, 100) + "요"), cj(null, eighty.substring(0, 100) + "요"));
 		assertThat(storedChangeOf(over)).isNull();
 		assertThat(logs).anyMatch(l -> l.contains("field=support") && l.contains("reason=LENGTH"));
 	}
@@ -1584,7 +1584,7 @@ org.mockito.Mockito.clearInvocations(aiChatClient);
 		assertThat(old.change().resolvedCardKind()).isEqualTo("COMFORT");
 		StoredAnalysis fresh = service(enabledProperties()).readJson("{\"title\":\"연습\",\"tags\":[],"
 				+ "\"relatedRecordIds\":[],\"change\":{\"text\":null,\"support\":\"단서가 돼요\",\"evidenceRecordId\":1,\"cardKind\":\"STRENGTH\"},"
-				+ "\"promptVersion\":24,\"model\":\"m\"}");
+				+ "\"promptVersion\":25,\"model\":\"m\"}");
 		assertThat(fresh.change().resolvedCardKind()).isEqualTo("STRENGTH");
 	}
 
@@ -1857,14 +1857,14 @@ org.mockito.Mockito.clearInvocations(aiChatClient);
 		assertThat(RecordAnalysisService.isFormal("적어 두셨어요.")).isFalse();
 
 		ActivityRecord fixed = t14Analyze(Feeling.NEUTRAL, CASE1, "어디가 늦는지 모르겠다", null, null,
-				cj(null, "어디가 늦는지 구체적으로 적어 두셨습니다."), cj(null, "어디가 늦는지 구체적으로 적어 두셨군요."));
-		assertThat(storedChangeOf(fixed).support()).isEqualTo("어디가 늦는지 구체적으로 적어 두셨군요.");
+				cj(null, "어디가 늦는지 구체적으로 짚으셨습니다."), cj(null, "어디가 늦는지 구체적으로 짚으셨군요."));
+		assertThat(storedChangeOf(fixed).support()).isEqualTo("어디가 늦는지 구체적으로 짚으셨군요.");
 		org.mockito.Mockito.verify(aiChatClient, org.mockito.Mockito.times(2)).complete(anyString(), anyString());
 
 		org.mockito.Mockito.clearInvocations(aiChatClient);
 		ActivityRecord still = t14Analyze(Feeling.NEUTRAL, CASE1, "어디가 늦는지 모르겠다", null, null,
-				cj(null, "어디가 늦는지 구체적으로 적어 두셨습니다."));
-		assertThat(storedChangeOf(still).support()).isEqualTo("어디가 늦는지 구체적으로 적어 두셨습니다.");
+				cj(null, "어디가 늦는지 구체적으로 짚으셨습니다."));
+		assertThat(storedChangeOf(still).support()).isEqualTo("어디가 늦는지 구체적으로 짚으셨습니다.");
 		assertThat(logs).anyMatch(l -> l.contains("STYLE_SOFT") && l.contains("rule=FORMAL"));
 		org.mockito.Mockito.verify(aiChatClient, org.mockito.Mockito.times(2)).complete(anyString(), anyString());
 	}
@@ -1896,6 +1896,30 @@ org.mockito.Mockito.clearInvocations(aiChatClient);
 		ActivityRecord commented = t14Analyze(Feeling.NEUTRAL, "코드를 20번 쳤다", null, null, null, cj(null, comment));
 		assertThat(storedChangeOf(commented).support()).isEqualTo(comment);
 		assertThat(storedChangeOf(commented).cardKind()).isEqualTo("COMFORT");
-		assertThat(comment.length()).isLessThanOrEqualTo(150);
+		assertThat(comment.length()).isLessThanOrEqualTo(100);
+	}
+
+	@Test
+	void fix5b_recordingActMention_usesTheSingleRetry_thenDropsThatSentenceOnly() {
+		java.util.List<String> logs = captureLogs();
+		for (String act : new String[] {"적으셨네요", "적어 두신 점", "기록하셨고", "남기신 건", "쓰셨는데", "남긴 말"}) {
+			assertThat(RecordAnalysisService.RECORDING_ACT.matcher("전환이 늦는 건 흔해요. " + act).find()).as(act).isTrue();
+		}
+		for (String ok : new String[] {"적어도 괜찮아요", "애쓰셨어요", "횟수가 적은 날이에요", "전환이 늦는 건 흔한 일이에요"}) {
+			assertThat(RecordAnalysisService.RECORDING_ACT.matcher(ok).find()).as(ok).isFalse();
+		}
+
+		ActivityRecord fixed = t14Analyze(Feeling.NEUTRAL, CASE1, "어디가 늦는지 모르겠다", null, null,
+				cj(null, "어디가 늦는지 적으셨네요. 전환은 원래 느려요."), cj(null, "전환은 처음엔 원래 늦어요. 천천히 해 봐요."));
+		assertThat(storedChangeOf(fixed).support()).isEqualTo("전환은 처음엔 원래 늦어요. 천천히 해 봐요.");
+		org.mockito.Mockito.verify(aiChatClient, org.mockito.Mockito.times(2)).complete(anyString(), anyString());
+
+		org.mockito.Mockito.clearInvocations(aiChatClient);
+		String bad = cj(null, "어디가 늦는지 적으셨네요. 전환은 원래 느려요.");
+		ActivityRecord dropped = t14Analyze(Feeling.NEUTRAL, CASE1, "어디가 늦는지 모르겠다", null, null, bad);
+		assertThat(storedChangeOf(dropped)).isNull();
+		assertThat(dropped.getAiAnalysis()).contains("nextAction\":{");
+		assertThat(logs).anyMatch(l -> l.contains("STYLE_VIOLATION") && l.contains("rule=RECORDING_ACT"));
+		org.mockito.Mockito.verify(aiChatClient, org.mockito.Mockito.times(2)).complete(anyString(), anyString());
 	}
 }
