@@ -109,6 +109,8 @@ public final class AnalysisEvalMain {
 		int noCard = 0;
 		int errors = 0;
 		java.util.Map<String, Integer> flagCounts = new java.util.TreeMap<>();
+		java.util.Map<String, Integer> phraseCounts = new java.util.TreeMap<>();
+		int scenarioOneSecondNull = 0;
 		long nextId = 1;
 		out.println("EV1 분석 일괄 평가 (promptVersion=" + RecordAnalysisService.PROMPT_VERSION + ", 시나리오 "
 				+ scenarios().size() + "개 × " + RUNS_PER_SCENARIO + "회)");
@@ -154,13 +156,21 @@ public final class AnalysisEvalMain {
 					StoredNextAction next = analysis.nextAction();
 					out.println("  next   : " + (next == null ? "-" : next.text() + " (" + next.minutes() + "분)"));
 					out.println("  logs   : " + (logTags.isEmpty() ? "-" : String.join(", ", logTags)));
-					List<String> flags = autoChecks(analysis, built.record());
+					List<String> flags = autoChecks(analysis, built.record(), built.input().corpus());
 					out.println("  checks : " + (flags.isEmpty() ? "-" : String.join(", ", flags)));
 					if (change == null || (change.text() == null && change.support() == null)) {
 						noCard++;
 					}
 					for (String flag : flags) {
 						flagCounts.merge(flag, 1, Integer::sum);
+					}
+					if (scenario.number() == 1 && step.label().startsWith("두 번째") && (change == null || change.text() == null)) {
+						scenarioOneSecondNull++;
+					}
+					if (support != null) {
+						for (String phrase : new LinkedHashSet<>(RecordAnalysisService.fourWordPhrases(support))) {
+							phraseCounts.merge(phrase, 1, Integer::sum);
+						}
 					}
 					if (change != null) {
 						Set<String> phrases = new LinkedHashSet<>(RecordAnalysisService.fourWordPhrases(change.text()));
@@ -178,8 +188,16 @@ public final class AnalysisEvalMain {
 		out.println();
 		out.println("== 자동 점검 요약 (총 " + total + "회, 오류 " + errors + "회) ==");
 		for (String flag : List.of("길이>100", "기록행위", "격식체", "숫자나열", "입력반복", "질문형어미", "감정이름인용", "상태단정",
-				"상투끝맺음", "맞춤법", "분불일치")) {
+				"상투끝맺음", "맞춤법", "분불일치", "당신·이기록", "행동낱말없음")) {
 			out.println("  " + flag + ": " + flagCounts.getOrDefault(flag, 0) + "회");
+		}
+		phraseCounts.forEach((phrase, count) -> {
+			if (count >= 3) {
+				out.println("  같은 4어절 구절 " + count + "회: " + phrase);
+			}
+		});
+		if (scenarioOneSecondNull >= RUNS_PER_SCENARIO) {
+			out.println("  FAIL: 시나리오 1 두 번째 기록에서 change가 " + scenarioOneSecondNull + "회 모두 null이에요(달라진 점 회귀 의심)");
 		}
 		out.println("  카드 없음: " + noCard + "회 (" + (total == 0 ? 0 : Math.round(noCard * 100.0 / total)) + "%)");
 		return true;
@@ -232,13 +250,14 @@ public final class AnalysisEvalMain {
 
 	/** 자동 점검: 코멘트(support)와 달라진 점(text)에서 의심스러운 것을 이름으로 돌려준다. */
 	static List<String> autoChecks(StoredAnalysis analysis, AnalysisRecordInput record) {
+		return autoChecks(analysis, record, null);
+	}
+
+	static List<String> autoChecks(StoredAnalysis analysis, AnalysisRecordInput record, String corpus) {
 		List<String> flags = new ArrayList<>();
 		StoredChange change = analysis.change();
-		if (change == null) {
-			return flags;
-		}
-		String support = change.support() == null ? "" : change.support();
-		String text = change.text() == null ? "" : change.text();
+		String support = change == null || change.support() == null ? "" : change.support();
+		String text = change == null || change.text() == null ? "" : change.text();
 		if (support.length() > 100) {
 			flags.add("길이>100");
 		}
@@ -263,8 +282,8 @@ public final class AnalysisEvalMain {
 		String sourceCompact = (nullToEmpty(record.content()) + nullToEmpty(record.difficulty()) + record.allNotesText())
 				.replaceAll("\\s+", "");
 		boolean repeated = !numbers.isEmpty();
-		for (int i = 0; !repeated && i + 6 <= compact.length(); i++) {
-			repeated = sourceCompact.contains(compact.substring(i, i + 6));
+		for (int i = 0; !repeated && i + 8 <= compact.length(); i++) {
+			repeated = sourceCompact.contains(compact.substring(i, i + 8));
 		}
 		if (repeated) {
 			flags.add("입력반복");
@@ -278,7 +297,13 @@ public final class AnalysisEvalMain {
 		if (MISSPELLINGS.stream().anyMatch(w -> support.contains(w) || text.contains(w))) {
 			flags.add("맞춤법");
 		}
+		if (RecordAnalysisService.META_PHRASE.matcher(support).find()) {
+			flags.add("당신·이기록");
+		}
 		StoredNextAction action = analysis.nextAction();
+		if (action != null && corpus != null && RecordAnalysisService.unknownLatinWord(action.text(), corpus) != null) {
+			flags.add("행동낱말없음");
+		}
 		if (action != null) {
 			Matcher said = TEXT_MINUTES.matcher(action.text());
 			if (said.find() && Integer.parseInt(said.group(1)) != action.minutes()) {

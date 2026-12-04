@@ -89,7 +89,7 @@ public class RecordAnalysisService {
 	static final String STYLE_DANI = "DANI";
 	/** change가 연습 대상이 바뀐 것을 변화처럼 말하는 전환 서술(T13). 대상이 매일 다른 것은 발전이 아니다. */
 	public static final java.util.regex.Pattern TARGET_SWITCH = java.util.regex.Pattern.compile(
-			"(대상|곡|코드|주제|종목|동작|구간)(이|가)? ?(바뀌|달라졌|옮겨|넘어갔)|바뀌었군요|에서 .{1,12}(으)?로 (바뀌|옮겨|넘어)|이번에는 .{1,15}(를|을) 하셨군요|에서 [^.]{1,24}에서 ");
+			"(대상|곡|코드|주제|종목|동작|구간)(이|가)? ?(바뀌|달라졌|옮겨|넘어갔)|바뀌었군요|에서 .{1,12}(으)?로 (바뀌|옮겨|옮겼|넘어갔|넘어간)|이번에는 .{1,15}(를|을) 하셨군요");
 	static final String TARGET_SWITCH_CORRECTION = "대상이 바뀐 것은 변화가 아니다. 같은 기준으로 비교되는 사실만 쓰고 없으면 change=null";
 	private static final java.util.regex.Pattern SMALL_NUMBER = java.util.regex.Pattern.compile(
 			"(?<!\\d)\\d{1,2}(?!\\d)|(?:두|세|다섯|여섯|일곱|여덟|아홉|열|스무|스물)(?=\\s?(?:번|개|쪽|분|곡|줄|세트|문장|바퀴|명|장|곳|가지))");
@@ -147,7 +147,7 @@ public class RecordAnalysisService {
 	private static final java.util.regex.Pattern DIGITS = java.util.regex.Pattern.compile("\\d+");
 	private static final String PROMPT_RESOURCE_NAME = "record-analysis-system.txt";
 	/** prompts/record-analysis-system.txt의 내용을 바꿀 때마다 올린다. 저장된 결과가 어떤 지시문으로 만들어졌는지 추적하기 위해서다. */
-	static final int PROMPT_VERSION = 26;
+	static final int PROMPT_VERSION = 27;
 
 	private final ActivityRecordRepository activityRecordRepository;
 	private final HobbyRepository hobbyRepository;
@@ -765,7 +765,7 @@ public class RecordAnalysisService {
 	}
 
 	private static boolean isHardCode(String code) {
-		return STYLE_RECORDING_ACT.equals(code) || STYLE_UNGROUNDED_STATE.equals(code) || STYLE_REPEAT_PHRASE.equals(code) || "FORBIDDEN".equals(code) || "LENGTH".equals(code) || "NUMBER".equals(code) || "TARGET_SWITCH".equals(code);
+		return STYLE_RECORDING_ACT.equals(code) || STYLE_UNGROUNDED_STATE.equals(code) || STYLE_INPUT_ECHO.equals(code) || STYLE_META_PHRASE.equals(code) || STYLE_FEELING_NAME.equals(code) || STYLE_REPEAT_PHRASE.equals(code) || "FORBIDDEN".equals(code) || "LENGTH".equals(code) || "NUMBER".equals(code) || "TARGET_SWITCH".equals(code);
 	}
 
 	private ChangeOutcome sanitizeChange(JsonNode changeNode, Set<Long> allowedIds, Long recordId,
@@ -977,6 +977,21 @@ public class RecordAnalysisService {
 		if (requireWarm && RECORDING_ACT.matcher(value).find()) {
 			log.warn("STYLE_VIOLATION recordId={} field={} rule={}", recordId, field, STYLE_RECORDING_ACT);
 			return dropField(recordId, field, STYLE_RECORDING_ACT, node, value.length(), RECORDING_ACT_CORRECTION);
+		}
+		if (requireWarm && record != null) {
+			String echoed = echoedInput(value, record);
+			if (echoed != null) {
+				log.warn("STYLE_VIOLATION recordId={} field={} rule={}", recordId, field, STYLE_INPUT_ECHO);
+				return dropField(recordId, field, STYLE_INPUT_ECHO, node, value.length(), INPUT_ECHO_CORRECTION);
+			}
+			if (META_PHRASE.matcher(value).find()) {
+				log.warn("STYLE_VIOLATION recordId={} field={} rule={}", recordId, field, STYLE_META_PHRASE);
+				return dropField(recordId, field, STYLE_META_PHRASE, node, value.length(), META_PHRASE_CORRECTION);
+			}
+			if (quotedFeelingName(value, record) != null) {
+				log.warn("STYLE_VIOLATION recordId={} field={} rule={}", recordId, field, STYLE_FEELING_NAME);
+				return dropField(recordId, field, STYLE_FEELING_NAME, node, value.length(), FEELING_NAME_CORRECTION);
+			}
 		}
 		if (record != null) {
 			// 기록 글에 없는 상태(힘든·피곤·지친·막막·졸린 등)를 단정한 문장은 재호출로 고치게 한다. 감정 이름·방향은 근거가 아니다.
@@ -1234,9 +1249,9 @@ public class RecordAnalysisService {
 		int minutes = minutesNode.asInt();
 		java.util.regex.Matcher said = TEXT_MINUTES.matcher(text);
 		if (said.find()) {
-			// 글에 적힌 "N분"과 minutes 값이 다르면 글을 기준으로 맞춘다(재호출 없이 보정).
+			// 글에 적힌 "N분"과 minutes 값이 다르면 글을 기준으로 맞춘다(범위를 벗어나면 아래 RANGE로 버려 기존 재호출 경로를 탄다).
 			int stated = Integer.parseInt(said.group(1));
-			if (stated != minutes && stated >= NEXT_ACTION_MIN_MINUTES && stated <= NEXT_ACTION_MAX_MINUTES) {
+			if (stated != minutes) {
 				log.info("NEXT_ACTION_MINUTES_SYNCED recordId={}", recordId);
 				minutes = stated;
 			}
@@ -1285,7 +1300,7 @@ public class RecordAnalysisService {
 
 		if (corpus != null) {
 			String soft = GENERIC_PHRASES.stream().anyMatch(text::contains) ? "GENERIC"
-					: !InputWords.mentions(text, corpus) ? "NO_INPUT_WORD" : null;
+					: !InputWords.mentions(text, corpus) || unknownLatinWord(text, corpus) != null ? "NO_INPUT_WORD" : null;
 			if (soft != null) {
 				if (strictSpecificity) {
 					return dropped(recordId, soft, actionNode);
@@ -1442,6 +1457,64 @@ public class RecordAnalysisService {
 	}
 
 	static final String STYLE_UNGROUNDED_STATE = "UNGROUNDED_STATE";
+	static final String STYLE_INPUT_ECHO = "INPUT_ECHO";
+	static final String STYLE_META_PHRASE = "META_PHRASE";
+	static final String STYLE_FEELING_NAME = "FEELING_NAME";
+	static final String INPUT_ECHO_CORRECTION = "사용자가 쓴 숫자·구절을 그대로 다시 말하지 않고 그 기록이 보여 주는 뜻을 새 말로 써요";
+	static final String META_PHRASE_CORRECTION = "'이 기록은'·'이 기록에' 같은 말과 '당신' 호칭을 쓰지 않아요";
+	static final String FEELING_NAME_CORRECTION = "감정 이름(답답함·뿌듯함 등)을 글에 인용하지 않아요";
+	/** 코멘트가 자기 자신을 가리키는 메타 표현과 호칭. */
+	static final java.util.regex.Pattern META_PHRASE = java.util.regex.Pattern.compile("이 기록|당신");
+	/** 감정 칸에만 있을 수 있는 감정 이름의 어간. 기록 글에 같은 낱말이 있으면 인용이 아니다. */
+	static final List<String> FEELING_NAME_STEMS = List.of("답답", "뿌듯", "개운", "후련", "홀가분");
+
+	/** 문장이 기록 글(내용·막힌 점·나아진 점)의 숫자를 다시 말하거나 8글자 이상 같은 구절을 되풀이하면 그 조각을 준다. */
+	static String echoedInput(String value, AnalysisRecordInput record) {
+		String source = (record.content() == null ? "" : record.content()) + " " + record.allNotesText();
+		for (long number : numbersIn(value)) {
+			if (number > 2 && numbersIn(source).contains(number)) {
+				return String.valueOf(number);
+			}
+		}
+		String compact = value.replaceAll("\s+", "");
+		String sourceCompact = source.replaceAll("\s+", "");
+		for (int i = 0; i + 8 <= compact.length(); i++) {
+			if (sourceCompact.contains(compact.substring(i, i + 8))) {
+				return compact.substring(i, i + 8);
+			}
+		}
+		return null;
+	}
+
+	/** 기록 글에 없는데 감정 이름을 인용했으면 그 어간을 준다. */
+	static String quotedFeelingName(String value, AnalysisRecordInput record) {
+		String source = (record.content() == null ? "" : record.content()) + " " + record.allNotesText();
+		for (String stem : FEELING_NAME_STEMS) {
+			if (value.contains(stem) && !source.contains(stem)) {
+				return stem;
+			}
+		}
+		return null;
+	}
+
+	private static final java.util.regex.Pattern LATIN_OR_NUMBER_WORD = java.util.regex.Pattern
+			.compile("(?<![A-Za-z0-9])[A-Za-z][A-Za-z0-9#]*|(?<![A-Za-z0-9])\\d+(?!\\d|\\s?(?:분|번|bpm|%|[A-Za-z]))");
+
+	/** nextAction 글의 영문·숫자 낱말(코드명 등) 중 입력 글(분야·목표·기록)에 없는 것을 하나 준다. 분·번·bpm·%가 붙은 숫자와 bpm은 뺀다. */
+	static String unknownLatinWord(String text, String corpus) {
+		java.util.regex.Matcher m = LATIN_OR_NUMBER_WORD.matcher(text);
+		while (m.find()) {
+			String word = m.group();
+			if (word.equalsIgnoreCase("bpm")) {
+				continue;
+			}
+			if (!java.util.regex.Pattern.compile("(?<![A-Za-z0-9#])" + java.util.regex.Pattern.quote(word) + "(?![A-Za-z0-9#])", java.util.regex.Pattern.CASE_INSENSITIVE)
+					.matcher(corpus).find()) {
+				return word;
+			}
+		}
+		return null;
+	}
 	static final String STYLE_FORMAL = "FORMAL";
 	/** 기록하는 행동을 말하는 어미·낱말(적으셨네요, 적어 두신, 기록하셨, 남기신, 쓰셨 등). 코멘트는 활동과 결과만 말한다. */
 	static final java.util.regex.Pattern RECORDING_ACT = java.util.regex.Pattern

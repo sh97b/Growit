@@ -247,7 +247,7 @@ class RecordAnalysisServiceTest {
 		service(enabledProperties()).analyze(current.getId(), 1L);
 
 		ActivityRecord result = activityRecordRepository.findById(current.getId()).orElseThrow();
-		assertThat(result.getAiAnalysis()).contains("\"promptVersion\":26").contains("\"model\":\"model\"");
+		assertThat(result.getAiAnalysis()).contains("\"promptVersion\":27").contains("\"model\":\"model\"");
 	}
 
 	@Test
@@ -441,7 +441,7 @@ class RecordAnalysisServiceTest {
 		ActivityRecord vague = analyzeWithNextAction(actionJson("조용한 곳에서 물을 마시며 쉬어 봐요", "5", "코드 전환이 느렸어요", "%ID%"), true);
 		assertThat(vague.getAiAnalysis()).contains("\"nextAction\":null");
 		ActivityRecord concrete = analyzeWithNextAction(
-				actionJson("C에서 G로 넘어가는 코드 전환만 박자 없이 열 번 바꿔 봐요", "7", "코드 전환이 느렸다고 적었어요", "%ID%"), true);
+				actionJson("넘어가는 코드 전환만 박자 없이 열 번 바꿔 봐요", "7", "코드 전환이 느렸다고 적었어요", "%ID%"), true);
 		assertThat(concrete.getAiAnalysis()).doesNotContain("\"nextAction\":null");
 
 		assertThat(logs).anyMatch(line -> line.contains("NEXT_ACTION_DROPPED") && line.contains("reason=GENERIC"));
@@ -759,9 +759,9 @@ class RecordAnalysisServiceTest {
 	}
 
 	@Test
-	void change_promptVersionIsTwentySixAndOldSingleSentenceResultsStillRead() {
+	void change_promptVersionIsTwentySevenAndOldSingleSentenceResultsStillRead() {
 		ActivityRecord result = analyzeWithChange("전환을 이어 쳤어요.", "이어 간 게 멋져요.", true);
-		assertThat(result.getAiAnalysis()).contains("\"promptVersion\":26");
+		assertThat(result.getAiAnalysis()).contains("\"promptVersion\":27");
 
 		StoredAnalysis old = service(enabledProperties()).readJson("{\"title\":\"예전\",\"tags\":[],"
 				+ "\"relatedRecordIds\":[],\"change\":{\"text\":\"지난번엔 끊겼는데 오늘은 이어 쳤어요\",\"evidenceRecordId\":1},"
@@ -1010,7 +1010,7 @@ class RecordAnalysisServiceTest {
 	@Test
 	void t8_achievementFlagIsSentToAi() {
 		ActivityRecord record = achievementRecord();
-		stubAiResponse(changeJson(null, "10번 중 8번을 잡아 해내셨군요.", record.getId()));
+		stubAiResponse(changeJson(null, "막혔던 부분을 잡아 해내셨군요.", record.getId()));
 		service(enabledProperties()).analyze(record.getId(), 1L);
 		assertThat(capturedUserPrompt()).contains("\"achievement\":true");
 org.mockito.Mockito.clearInvocations(aiChatClient);
@@ -1234,13 +1234,13 @@ org.mockito.Mockito.clearInvocations(aiChatClient);
 		}
 		// 부드러움 어간: "고생하셨어요", "애쓰셨어요" 등도 따뜻한 표현으로 본다.
 		for (String soft : new String[] {"애쓰셨어요", "수고하셨어요", "응원해요", "다행이에요", "충분해요"}) {
-			String support = "오늘도 20분을 뛰셨군요. " + soft + ".";
+			String support = "오늘도 가볍게 뛰셨군요. " + soft + ".";
 			assertThat(storedChangeOf(analyzeOrdinary(support)).support()).as(soft).isEqualTo(support);
 		}
 		// 강조어 "참"은 독립한 낱말일 때만 막는다("참여"는 괜찮다).
 		assertThat(storedChangeOf(analyzeOrdinary("아침에 참여하셨군요. 다행이에요.")).support()).isEqualTo("아침에 참여하셨군요. 다행이에요.");
 		// 강조어는 소프트(T14): 그대로 저장된다.
-		assertThat(storedChangeOf(analyzeOrdinary("참 20분 뛰어 다행이에요.")).support()).isEqualTo("참 20분 뛰어 다행이에요.");
+		assertThat(storedChangeOf(analyzeOrdinary("참 가볍게 뛰어 다행이에요.")).support()).isEqualTo("참 가볍게 뛰어 다행이에요.");
 	}
 
 	// ---- T11: 성취형 직접 인정, 위로형 톤, nextAction 병합·누락 로그 ----
@@ -1584,7 +1584,7 @@ org.mockito.Mockito.clearInvocations(aiChatClient);
 		assertThat(old.change().resolvedCardKind()).isEqualTo("COMFORT");
 		StoredAnalysis fresh = service(enabledProperties()).readJson("{\"title\":\"연습\",\"tags\":[],"
 				+ "\"relatedRecordIds\":[],\"change\":{\"text\":null,\"support\":\"단서가 돼요\",\"evidenceRecordId\":1,\"cardKind\":\"STRENGTH\"},"
-				+ "\"promptVersion\":26,\"model\":\"m\"}");
+				+ "\"promptVersion\":27,\"model\":\"m\"}");
 		assertThat(fresh.change().resolvedCardKind()).isEqualTo("STRENGTH");
 	}
 
@@ -1839,7 +1839,7 @@ org.mockito.Mockito.clearInvocations(aiChatClient);
 	@Test
 	void fix4c_stateWordsWithoutHardStateInRecord_dropSupportOnly_withLog_noRetry() {
 		java.util.List<String> logs = captureLogs();
-		for (String support : new String[] {"힘든 날에도 기록을 남기셨군요.", "피곤한 날 20번이나 쳤군요."}) {
+		for (String support : new String[] {"힘든 날에도 기록을 남기셨군요.", "피곤한 날 힘차게 쳤군요."}) {
 			ActivityRecord result = t14Analyze(Feeling.NEUTRAL, "코드를 20번 쳤다", null, null, null, cj(null, support));
 			assertThat(storedChangeOf(result)).as(support).isNull();
 			assertThat(result.getAiAnalysis()).as(support).contains("nextAction\":{");
@@ -1892,7 +1892,7 @@ org.mockito.Mockito.clearInvocations(aiChatClient);
 		assertThat(none.getAiAnalysis()).doesNotContain("힘든 날에도 기록을 남기셨군요").doesNotContain("이걸로 충분해요");
 		assertThat(storedChangeOf(none)).isNull();
 
-		String comment = "20번을 이어 치는 건 이 단계에서 자연스러운 일이에요. 손가락이 풀리는 속도에 맞춰 천천히 가 봐요.";
+		String comment = "이어 치는 동안 손끝이 풀리는 중이에요. 풀리는 속도에 맞춰 천천히 가 봐요.";
 		ActivityRecord commented = t14Analyze(Feeling.NEUTRAL, "코드를 20번 쳤다", null, null, null, cj(null, comment));
 		assertThat(storedChangeOf(commented).support()).isEqualTo(comment);
 		assertThat(storedChangeOf(commented).cardKind()).isEqualTo("COMFORT");
@@ -1955,5 +1955,48 @@ org.mockito.Mockito.clearInvocations(aiChatClient);
 						metaAction("코드 전환을 10분 동안 천천히 쳐 봐요", 5)));
 		assertThat(r.getAiAnalysis()).contains("\"minutes\":10");
 		assertThat(logs).anyMatch(l -> l.contains("NEXT_ACTION_MINUTES_SYNCED"));
+	}
+
+	@Test
+	void fix5d_targetSwitchIsBackToV25_andNormalChangeSentenceSurvives() {
+		String normal = "C에서 Am으로 넘어가는 전환 성공률이 9/15에서 15/20으로 늘었다";
+		assertThat(RecordAnalysisService.TARGET_SWITCH.matcher(normal).find()).isFalse();
+	}
+
+	@Test
+	void fix5d_supportSentencesWithInputEchoMetaPhraseOrFeelingNameAreDroppedAlone() {
+		AnalysisRecordInput record = new AnalysisRecordInput("d", "C→Am 전환을 15번 중 12번 쳤다", "새끼손가락이 늦다", "답답함", 20, 1L, "HARD", false);
+		assertThat(RecordAnalysisService.echoedInput("15번 중 12번이면 충분해요.", record)).isNotNull();
+		assertThat(RecordAnalysisService.echoedInput("새끼손가락이 늦다는 점이 보여요.", record)).isNotNull();
+		assertThat(RecordAnalysisService.echoedInput("손끝 움직임이 차분해지는 중이에요.", record)).isNull();
+		assertThat(RecordAnalysisService.META_PHRASE.matcher("이 기록은 전환이 핵심이에요.").find()).isTrue();
+		assertThat(RecordAnalysisService.META_PHRASE.matcher("당신의 손끝이 풀려요.").find()).isTrue();
+		assertThat(RecordAnalysisService.quotedFeelingName("답답함이 느껴져요.", record)).isEqualTo("답답");
+		assertThat(RecordAnalysisService.quotedFeelingName("답답함이 느껴져요.",
+				new AnalysisRecordInput("d", "답답했다", null, "답답함", 5, 1L, "HARD", false))).isNull();
+
+		java.util.List<String> logs = captureLogs();
+		ActivityRecord result = t14Analyze(Feeling.NEUTRAL, CASE1, "어디가 늦는지 모르겠다", null, null,
+				cj(null, "이 기록은 전환이 핵심이에요. 손끝이 차분해지는 중이에요."));
+		assertThat(storedChangeOf(result).support()).isEqualTo("손끝이 차분해지는 중이에요.");
+		assertThat(logs).anyMatch(l -> l.contains("SUPPORT_SENTENCE_DROPPED") && l.contains("kept=1/2"));
+	}
+
+	@Test
+	void fix5d_nextActionLatinWordsMustBeInTheInput_andMinutesFollowTheTextEvenOutOfRange() {
+		assertThat(RecordAnalysisService.unknownLatinWord("Dm에서 G7로 5분 쳐 봐요", "C→Am 전환 기타")).isEqualTo("Dm");
+		assertThat(RecordAnalysisService.unknownLatinWord("C에서 Am으로 5분 천천히 60bpm", "C→Am 전환 기타")).isNull();
+		assertThat(RecordAnalysisService.unknownLatinWord("C에서 Am으로 30번 쳐 봐요", "C Am 전환 30번")).isNull();
+		assertThat(RecordAnalysisService.unknownLatinWord("C에서 Am으로 7줄 쳐 봐요", "C Am 전환")).isEqualTo("7");
+
+		java.util.List<String> logs = captureLogs();
+		ActivityRecord r = analyzeSequence("기타", "코드 전환", CASE1, "어디가 늦는지 모르겠다", Feeling.NEUTRAL,
+				metaBody("{\"text\":null,\"support\":\"손끝이 차분해지는 중이에요.\",\"evidenceRecordId\":%ID%}",
+						metaAction("코드 전환을 20분 동안 천천히 쳐 봐요", 5)),
+				metaBody("{\"text\":null,\"support\":\"손끝이 차분해지는 중이에요.\",\"evidenceRecordId\":%ID%}",
+						metaAction("코드 전환을 5분 동안 천천히 쳐 봐요", 5)));
+		assertThat(r.getAiAnalysis()).contains("\"minutes\":5").contains("5분 동안");
+		assertThat(logs).anyMatch(l -> l.contains("NEXT_ACTION_MINUTES_SYNCED"));
+		org.mockito.Mockito.verify(aiChatClient, org.mockito.Mockito.times(2)).complete(anyString(), anyString());
 	}
 }
