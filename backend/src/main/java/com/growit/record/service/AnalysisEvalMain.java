@@ -188,7 +188,7 @@ public final class AnalysisEvalMain {
 		out.println();
 		out.println("== 자동 점검 요약 (총 " + total + "회, 오류 " + errors + "회) ==");
 		for (String flag : List.of("길이>100", "기록행위", "격식체", "숫자나열", "입력반복", "질문형어미", "감정이름인용", "상태단정",
-				"상투끝맺음", "맞춤법", "분불일치", "당신·이기록", "행동낱말없음", "nextAction없음", "change근거없음", "지시어시작", "nextAction조사·단위", "이전낱말", "기록·과정낱말", "말건넴없음(표시)")) {
+				"상투끝맺음", "맞춤법", "분불일치", "당신·이기록", "행동낱말없음", "nextAction없음", "change근거없음", "지시어시작", "nextAction조사·단위", "이전낱말", "기록·과정낱말", "nextAction깨짐", "적어주계열", "해줘서계열", "말건넴없음(표시)")) {
 			out.println("  " + flag + ": " + flagCounts.getOrDefault(flag, 0) + "회");
 		}
 		phraseCounts.forEach((phrase, count) -> {
@@ -332,6 +332,17 @@ public final class AnalysisEvalMain {
 		}
 		if (support.contains("기록") || support.contains("과정")) {
 			flags.add("기록·과정낱말");
+		}
+		if (action != null && java.util.regex.Pattern
+				.compile("(?:같은|다른|이|그|저)\s+(?:더|덜|좀|조금)(?:\s|$)|(?:^|\s)(?:을|를|으로|로|에|이|가|은|는|도|만)\s+(?:을|를|으로|로|에|이|가|은|는|도|만)(?:\s|$)")
+				.matcher(action.text()).find()) {
+			flags.add("nextAction깨짐");
+		}
+		if (java.util.regex.Pattern.compile("(?:적어|써|남겨|기록해)\s?(?:주|드)").matcher(support).find()) {
+			flags.add("적어주계열");
+		}
+		if (java.util.regex.Pattern.compile("[어아해여]\s?(?:줘서|주셔서|주니|주시니|주신)").matcher(support).find()) {
+			flags.add("해줘서계열");
 		}
 		if (!support.isEmpty() && !ADDRESSING.matcher(support).find()) {
 			flags.add("말건넴없음(표시)");

@@ -81,6 +81,15 @@ class AnalysisEvalMainTest {
 		assertThat(AnalysisEvalMain.autoChecks(bad, record)).contains("입력반복", "질문형어미", "감정이름인용", "맞춤법", "상투끝맺음", "분불일치");
 	}
 
+	@Test
+	void autoChecks_fix5g_flagBrokenNextActionAndHelpedTheCoachPhrases() {
+		AnalysisRecordInput record = new AnalysisRecordInput("d", "전환을 15번 중 9번 쳤다", null, "평온", 20, 1L, "NEUTRAL", false);
+		StoredAnalysis bad = new StoredAnalysis("t", List.of(), List.of(), new StoredChange(null, 1L,
+				"적어 주셨네요. 뛰어 줘서 고마워요. 손을 움직여 주셔서 보기 좋아요.", "COMFORT"), null, null, 29, "m",
+				new StoredNextAction("같은 더 천천히 가볍게 쳐 봐요", 5, null, null, 1L), null);
+		assertThat(AnalysisEvalMain.autoChecks(bad, record)).contains("nextAction깨짐", "적어주계열", "해줘서계열");
+	}
+
 	private StoredAnalysis analysis(String support) {
 		return new StoredAnalysis("t", List.of(), List.of(), new StoredChange(null, 1L, support, "COMFORT"), null, null, 25, "m",
 				new StoredNextAction("전환을 천천히 쳐 봐요", 5, null, null, 1L), null);

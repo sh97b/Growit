@@ -49,11 +49,6 @@ public class RecordAnalysisService {
 	private static final int NEXT_ACTION_TEXT_MAX = 80;
 	private static final int NEXT_ACTION_MIN_MINUTES = 5;
 	private static final int NEXT_ACTION_MAX_MINUTES = 10;
-	private static final java.util.regex.Pattern TEXT_MINUTES_PHRASE = java.util.regex.Pattern
-			.compile("(?<!\\d)\\d{1,3}\\s?분(?:\\s?(?:동안|간|정도|씩|만큼|만|안에|이내|으로|에|을|를|쯤|가량|짜리|이상|이나|이면))?\\s*");
-	/** 분 표현을 지운 뒤 단독 조사가 남았는지(비문) 보는 용도. */
-	private static final java.util.regex.Pattern BROKEN_PARTICLE = java.util.regex.Pattern
-			.compile("(?:^|\\s)(?:으로|로|에|에서|을|를|이|가|은|는|도|만|씩|동안|정도|만큼|쯤)(?:\\s|$)");
 	/** 단위(분·번·쪽 등)가 없는 숫자("5만큼", "5 낮춰"). */
 	static final java.util.regex.Pattern UNITLESS_NUMBER = java.util.regex.Pattern.compile(
 			"(?<![A-Za-z0-9])\\d+(?!\\d|\\s?(?:분|번|회|개|쪽|줄|세트|문장|곡|바퀴|장|곳|가지|명|초|시간|일|주|bpm|km|kg|%|페이지|단어|마디|[A-Za-z]))");
@@ -147,7 +142,7 @@ public class RecordAnalysisService {
 	static final int AVOID_PHRASE_LIMIT = 12;
 	static final int PHRASE_WORDS = 4;
 	static final String NEXT_ACTION_NO_INPUT_CORRECTION = "nextAction이 이 기록의 낱말(활동·막힌 점·내용)을 하나도 쓰지 않았어요. 이 기록에 나온 말로 작은 행동 하나를 써요";
-	static final String NEXT_ACTION_BROKEN_CORRECTION = "nextAction 글에 단독 조사가 남아 문장이 어색해요. 자연스러운 한 문장으로 다시 써요";
+	static final String NEXT_ACTION_MINUTES_CORRECTION = "nextAction 글에 5~10분을 벗어난 분이 있어요. 5~10분 안에 끝나는 행동으로 쓰고 글의 분도 5~10 사이로 써요";
 	static final String NEXT_ACTION_UNITLESS_CORRECTION = "nextAction 글의 숫자에 단위(분·번·쪽 등)가 없어요. 단위를 붙이거나 숫자 없이 써요";
 	static final String NEXT_ACTION_MISSING_CORRECTION = "nextAction이 없어요. 이 기록에서만 나올 수 있는 5~10분짜리 작은 행동 하나를 채워요(위로형이면 같은 활동을 더 짧게)";
 	/** 간이 어미·조사 제거용(긴 것부터). 의미 단어 비교에만 쓴다. */
@@ -157,7 +152,7 @@ public class RecordAnalysisService {
 	private static final java.util.regex.Pattern DIGITS = java.util.regex.Pattern.compile("\\d+");
 	private static final String PROMPT_RESOURCE_NAME = "record-analysis-system.txt";
 	/** prompts/record-analysis-system.txt의 내용을 바꿀 때마다 올린다. 저장된 결과가 어떤 지시문으로 만들어졌는지 추적하기 위해서다. */
-	static final int PROMPT_VERSION = 28;
+	static final int PROMPT_VERSION = 29;
 
 	private final ActivityRecordRepository activityRecordRepository;
 	private final HobbyRepository hobbyRepository;
@@ -325,7 +320,7 @@ public class RecordAnalysisService {
 		}
 		if (first.nextActionSoft() != null && first.analysis().nextAction() != null) {
 			reasons.add(switch (first.nextActionSoft()) {
-				case "BROKEN_TEXT" -> NEXT_ACTION_BROKEN_CORRECTION;
+				case "MINUTES_RANGE" -> NEXT_ACTION_MINUTES_CORRECTION;
 				case "UNITLESS_NUMBER" -> NEXT_ACTION_UNITLESS_CORRECTION;
 				default -> NEXT_ACTION_NO_INPUT_CORRECTION;
 			});
@@ -1331,14 +1326,8 @@ public class RecordAnalysisService {
 					minutes = stated;
 				}
 			} else {
-				// 범위 밖 "N분"은 글에서 지우고 minutes는 5~10으로 맞춘다(제안 전체를 버리지 않는다).
-				String cleaned = TEXT_MINUTES_PHRASE.matcher(text).replaceAll("").replaceAll("\\s{2,}", " ").trim();
-				if (!cleaned.isEmpty()) {
-					text = cleaned;
-				}
-				if (BROKEN_PARTICLE.matcher(text).find()) {
-					softCode = "BROKEN_TEXT";
-				}
+				// 글은 자르지 않는다. 단일 재호출로 고치게 하고, 그래도 남으면 글은 그대로 두고 minutes만 5~10으로 맞춘다.
+				softCode = "MINUTES_RANGE";
 				minutes = Math.max(NEXT_ACTION_MIN_MINUTES, Math.min(NEXT_ACTION_MAX_MINUTES, minutes));
 				log.info("NEXT_ACTION_MINUTES_CLAMPED recordId={}", recordId);
 			}
@@ -1631,7 +1620,7 @@ public class RecordAnalysisService {
 	static final String STYLE_FORMAL = "FORMAL";
 	/** 기록하는 행동을 말하는 어미·낱말(적으셨네요, 적어 두신, 기록하셨, 남기신, 쓰셨 등). 코멘트는 활동과 결과만 말한다. */
 	static final java.util.regex.Pattern RECORDING_ACT = java.util.regex.Pattern
-			.compile("적(으셨|으신|으셔|어 ?두|어 ?놓|었)|기록(하셨|하신|했|해 ?두|을 ?남)|남기(셨|신)|남긴|남겨|(?<!애)쓰셨|(?<!애)쓰신|써 ?(두|놓)");
+			.compile("적(으셨|으신|으셔|어 ?두|어 ?놓|었)|적어 ?(주|드|보)|기록(하셨|하신|했|해 ?(두|놓|주|드)|을 ?남)|남기(셨|신)|남긴|남겨|(?<!애)쓰셨|(?<!애)쓰신|(?<!애)써 ?(두|놓|주|드)|구체적으로 ?(시작|써|적)");
 	static final String STYLE_RECORDING_ACT = "RECORDING_ACT";
 	static final String RECORDING_ACT_CORRECTION = "기록하는 행동(적다·기록하다·남기다·쓰다)을 말하지 않고 활동과 그 결과에 대해서만 말해요";
 	/** 상태를 단정하는 낱말 묶음. 한 묶음 안의 어느 낱말이든 기록 글에 있어야 그 묶음의 낱말을 문장에 쓸 수 있다. */
