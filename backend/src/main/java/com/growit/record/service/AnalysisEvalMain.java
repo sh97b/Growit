@@ -156,7 +156,7 @@ public final class AnalysisEvalMain {
 					StoredNextAction next = analysis.nextAction();
 					out.println("  next   : " + (next == null ? "-" : next.text() + " (" + next.minutes() + "분)"));
 					out.println("  logs   : " + (logTags.isEmpty() ? "-" : String.join(", ", logTags)));
-					List<String> flags = autoChecks(analysis, built.record(), built.input().corpus());
+					List<String> flags = autoChecks(analysis, built.record(), built.input().corpus(), historyOf(step), step.hobby() + " " + step.goal());
 					out.println("  checks : " + (flags.isEmpty() ? "-" : String.join(", ", flags)));
 					if (change == null || (change.text() == null && change.support() == null)) {
 						noCard++;
@@ -188,7 +188,7 @@ public final class AnalysisEvalMain {
 		out.println();
 		out.println("== 자동 점검 요약 (총 " + total + "회, 오류 " + errors + "회) ==");
 		for (String flag : List.of("길이>100", "기록행위", "격식체", "숫자나열", "입력반복", "질문형어미", "감정이름인용", "상태단정",
-				"상투끝맺음", "맞춤법", "분불일치", "당신·이기록", "행동낱말없음", "nextAction없음", "change근거없음", "지시어시작")) {
+				"상투끝맺음", "맞춤법", "분불일치", "당신·이기록", "행동낱말없음", "nextAction없음", "change근거없음", "지시어시작", "nextAction조사·단위", "이전낱말", "기록·과정낱말", "말건넴없음(표시)")) {
 			out.println("  " + flag + ": " + flagCounts.getOrDefault(flag, 0) + "회");
 		}
 		phraseCounts.forEach((phrase, count) -> {
@@ -239,8 +239,8 @@ public final class AnalysisEvalMain {
 		AnalysisRecordInput record = new AnalysisRecordInput(c.date(), c.content(), c.difficulty(), label, c.minutes(),
 				currentId, direction,
 				RecordAnalysisService.isAchievement(c.content(), c.improvement(), null, direction), c.improvement(), null);
-		AnalysisContext context = step.daysSince() == null ? new AnalysisContext(true, null)
-				: new AnalysisContext(false, step.daysSince());
+		AnalysisContext context = step.daysSince() == null ? new AnalysisContext(true, null, step.history().size())
+				: new AnalysisContext(false, step.daysSince(), step.history().size());
 		AnalysisPayload payload = new AnalysisPayload(new AnalysisHobbyInput(step.hobby(), step.goal()), record, historyItems,
 				context, null, RecordAnalysisService.avoidPhrasesOf(recentCards));
 		AnalysisInput input = new AnalysisInput(payload, allowed, currentId, corpus.toString(), Set.of(),
@@ -254,6 +254,23 @@ public final class AnalysisEvalMain {
 	}
 
 	static List<String> autoChecks(StoredAnalysis analysis, AnalysisRecordInput record, String corpus) {
+		return autoChecks(analysis, record, corpus, null, null);
+	}
+
+	private static final java.util.regex.Pattern ADDRESSING = java.util.regex.Pattern
+			.compile("(셨|시)(군요|네요|겠어요|을 ?텐데|는군요|어요)|실 ?텐데|세요");
+
+	private static String historyOf(Step step) {
+		StringBuilder text = new StringBuilder();
+		for (Rec past : step.history()) {
+			text.append(' ').append(past.content()).append(' ').append(nullToEmpty(past.difficulty())).append(' ')
+					.append(nullToEmpty(past.improvement()));
+		}
+		return text.toString().trim();
+	}
+
+	static List<String> autoChecks(StoredAnalysis analysis, AnalysisRecordInput record, String corpus, String historyText,
+			String hobbyText) {
 		List<String> flags = new ArrayList<>();
 		StoredChange change = analysis.change();
 		String support = change == null || change.support() == null ? "" : change.support();
@@ -303,6 +320,21 @@ public final class AnalysisEvalMain {
 		StoredNextAction action = analysis.nextAction();
 		if (action == null) {
 			flags.add("nextAction없음");
+		} else if (RecordAnalysisService.UNITLESS_NUMBER.matcher(action.text()).find()
+				|| java.util.regex.Pattern.compile("(?:^|\\s)(?:으로|로|에|을|를|이|가|은|는|도|만|씩|동안|정도|만큼|쯤)(?:\\s|$)")
+						.matcher(action.text()).find()) {
+			flags.add("nextAction조사·단위");
+		}
+		if (!support.isEmpty() && historyText != null && record != null
+				&& RecordAnalysisService.splitSentences(support).stream()
+						.anyMatch(sentence -> RecordAnalysisService.prevOnlyToken(sentence, record, historyText, hobbyText) != null)) {
+			flags.add("이전낱말");
+		}
+		if (support.contains("기록") || support.contains("과정")) {
+			flags.add("기록·과정낱말");
+		}
+		if (!support.isEmpty() && !ADDRESSING.matcher(support).find()) {
+			flags.add("말건넴없음(표시)");
 		}
 		if (change != null && change.text() != null) {
 			String current = nullToEmpty(record.content()) + " " + record.allNotesText();

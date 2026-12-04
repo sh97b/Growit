@@ -45,12 +45,18 @@ public class RecordAnalysisService {
 	private static final int TAGS_MAX_COUNT = 3;
 	private static final int RELATED_MAX_COUNT = 2;
 	private static final int CHANGE_TEXT_MAX = 90;
-	private static final int SUPPORT_TEXT_MAX = 100;
+	private static final int SUPPORT_TEXT_MAX = 120;
 	private static final int NEXT_ACTION_TEXT_MAX = 80;
 	private static final int NEXT_ACTION_MIN_MINUTES = 5;
 	private static final int NEXT_ACTION_MAX_MINUTES = 10;
 	private static final java.util.regex.Pattern TEXT_MINUTES_PHRASE = java.util.regex.Pattern
-			.compile("(?<!\\d)\\d{1,3}\\s?분(?:\\s?(?:동안|간|정도|씩|만|안에|이내))?\\s*");
+			.compile("(?<!\\d)\\d{1,3}\\s?분(?:\\s?(?:동안|간|정도|씩|만큼|만|안에|이내|으로|에|을|를|쯤|가량|짜리|이상|이나|이면))?\\s*");
+	/** 분 표현을 지운 뒤 단독 조사가 남았는지(비문) 보는 용도. */
+	private static final java.util.regex.Pattern BROKEN_PARTICLE = java.util.regex.Pattern
+			.compile("(?:^|\\s)(?:으로|로|에|에서|을|를|이|가|은|는|도|만|씩|동안|정도|만큼|쯤)(?:\\s|$)");
+	/** 단위(분·번·쪽 등)가 없는 숫자("5만큼", "5 낮춰"). */
+	static final java.util.regex.Pattern UNITLESS_NUMBER = java.util.regex.Pattern.compile(
+			"(?<![A-Za-z0-9])\\d+(?!\\d|\\s?(?:분|번|회|개|쪽|줄|세트|문장|곡|바퀴|장|곳|가지|명|초|시간|일|주|bpm|km|kg|%|페이지|단어|마디|[A-Za-z]))");
 	private static final java.util.regex.Pattern TEXT_MINUTES = java.util.regex.Pattern.compile("(?<!\\d)(\\d{1,2})\\s?분");
 	/**
 	 * 접근 제한자를 package-private으로 완화함(E1 AI 품질 평가 하네스가 같은 패키지의 테스트에서 재사용).
@@ -141,6 +147,8 @@ public class RecordAnalysisService {
 	static final int AVOID_PHRASE_LIMIT = 12;
 	static final int PHRASE_WORDS = 4;
 	static final String NEXT_ACTION_NO_INPUT_CORRECTION = "nextAction이 이 기록의 낱말(활동·막힌 점·내용)을 하나도 쓰지 않았어요. 이 기록에 나온 말로 작은 행동 하나를 써요";
+	static final String NEXT_ACTION_BROKEN_CORRECTION = "nextAction 글에 단독 조사가 남아 문장이 어색해요. 자연스러운 한 문장으로 다시 써요";
+	static final String NEXT_ACTION_UNITLESS_CORRECTION = "nextAction 글의 숫자에 단위(분·번·쪽 등)가 없어요. 단위를 붙이거나 숫자 없이 써요";
 	static final String NEXT_ACTION_MISSING_CORRECTION = "nextAction이 없어요. 이 기록에서만 나올 수 있는 5~10분짜리 작은 행동 하나를 채워요(위로형이면 같은 활동을 더 짧게)";
 	/** 간이 어미·조사 제거용(긴 것부터). 의미 단어 비교에만 쓴다. */
 	private static final List<String> TOKEN_ENDINGS = List.of("하셨군요", "으셨군요", "셨군요", "했군요", "이에요", "예요", "했어요", "였어요",
@@ -149,7 +157,7 @@ public class RecordAnalysisService {
 	private static final java.util.regex.Pattern DIGITS = java.util.regex.Pattern.compile("\\d+");
 	private static final String PROMPT_RESOURCE_NAME = "record-analysis-system.txt";
 	/** prompts/record-analysis-system.txt의 내용을 바꿀 때마다 올린다. 저장된 결과가 어떤 지시문으로 만들어졌는지 추적하기 위해서다. */
-	static final int PROMPT_VERSION = 27;
+	static final int PROMPT_VERSION = 28;
 
 	private final ActivityRecordRepository activityRecordRepository;
 	private final HobbyRepository hobbyRepository;
@@ -316,7 +324,11 @@ public class RecordAnalysisService {
 			reasons.add(NEXT_ACTION_MISSING_CORRECTION);
 		}
 		if (first.nextActionSoft() != null && first.analysis().nextAction() != null) {
-			reasons.add(NEXT_ACTION_NO_INPUT_CORRECTION);
+			reasons.add(switch (first.nextActionSoft()) {
+				case "BROKEN_TEXT" -> NEXT_ACTION_BROKEN_CORRECTION;
+				case "UNITLESS_NUMBER" -> NEXT_ACTION_UNITLESS_CORRECTION;
+				default -> NEXT_ACTION_NO_INPUT_CORRECTION;
+			});
 		}
 		boolean nextActionOnly = !contentIssue && first.styleRule() == null;
 		String reason = String.join("; ", reasons);
@@ -485,9 +497,9 @@ public class RecordAnalysisService {
 		List<ActivityRecord> previousOfUser = activityRecordRepository.findPreviousOfUser(userId,
 				record.getRecordDate(), record.getId(), PageRequest.of(0, 1));
 		AnalysisContext context = previousOfUser.isEmpty()
-				? new AnalysisContext(true, null)
+				? new AnalysisContext(true, null, history.size())
 				: new AnalysisContext(false, (int) java.time.temporal.ChronoUnit.DAYS
-						.between(previousOfUser.get(0).getRecordDate(), record.getRecordDate()));
+						.between(previousOfUser.get(0).getRecordDate(), record.getRecordDate()), history.size());
 		RoadmapContextSource.RoadmapContext roadmapContext = roadmapContextSource.currentContext(userId,
 				record.getHobbyId());
 		AnalysisRoadmapInput roadmapInput = roadmapContext == null ? null
@@ -674,7 +686,7 @@ public class RecordAnalysisService {
 		}
 		lastChangeDrop.remove();
 		ChangeOutcome changeOutcome = sanitizeChange(node.path("change"), nextActionEvidenceIds, recordId, record, corpus,
-				historyText, repeat);
+				historyText, repeat, hobby);
 		String changeDrop = changeOutcome.change() == null || changeOutcome.change().text() == null
 				? lastChangeDrop.get() : null;
 		lastChangeDrop.remove();
@@ -767,11 +779,12 @@ public class RecordAnalysisService {
 	}
 
 	private static boolean isHardCode(String code) {
-		return STYLE_RECORDING_ACT.equals(code) || STYLE_UNGROUNDED_STATE.equals(code) || STYLE_INPUT_ECHO.equals(code) || STYLE_DEMONSTRATIVE.equals(code) || STYLE_META_PHRASE.equals(code) || STYLE_FEELING_NAME.equals(code) || STYLE_REPEAT_PHRASE.equals(code) || "FORBIDDEN".equals(code) || "LENGTH".equals(code) || "NUMBER".equals(code) || "TARGET_SWITCH".equals(code);
+		return STYLE_RECORDING_ACT.equals(code) || STYLE_UNGROUNDED_STATE.equals(code) || STYLE_INPUT_ECHO.equals(code) || STYLE_DEMONSTRATIVE.equals(code) || STYLE_PREV_ONLY.equals(code) || STYLE_META_PHRASE.equals(code) || STYLE_FEELING_NAME.equals(code) || STYLE_REPEAT_PHRASE.equals(code) || "FORBIDDEN".equals(code) || "LENGTH".equals(code) || "NUMBER".equals(code) || "TARGET_SWITCH".equals(code);
 	}
 
 	private ChangeOutcome sanitizeChange(JsonNode changeNode, Set<Long> allowedIds, Long recordId,
-			AnalysisRecordInput record, String corpus, String historyText, RepeatContext repeat) {
+			AnalysisRecordInput record, String corpus, String historyText, RepeatContext repeat,
+			AnalysisHobbyInput hobby) {
 		if (changeNode.isMissingNode() || changeNode.isNull() || !changeNode.isObject()) {
 			// 카드를 만들지 않겠다는 응답(NONE)이거나 형식이 틀린 응답이다. 근거 기록이 없어 문장을 붙일 수 없다.
 			lastChangeDrop.set(changeNode.isObject() || changeNode.isMissingNode() || changeNode.isNull() ? "AI_NULL" : "DROPPED_FORMAT");
@@ -808,7 +821,7 @@ public class RecordAnalysisService {
 			lastChangeDrop.set(textDropCode != null ? "DROPPED_" + textDropCode : "AI_NULL");
 		}
 		JsonNode supportNode = changeNode.path("support");
-		String support = sanitizeSupport(supportNode, recordId, record, corpus);
+		String support = sanitizeSupport(supportNode, recordId, record, corpus, historyText, hobby);
 		String supportCode = lastFieldCode.get();
 		String supportIssue = null;
 		if (support != null && repeat != null
@@ -997,7 +1010,7 @@ public class RecordAnalysisService {
 				return dropField(recordId, field, "NUMBER", node, value.length(), NUMBER_CORRECTION + "(" + unknown + ")");
 			}
 		}
-		if (requireWarm && RECORDING_ACT.matcher(value).find()) {
+		if (requireWarm && (RECORDING_ACT.matcher(value).find() || value.contains("기록"))) {
 			log.warn("STYLE_VIOLATION recordId={} field={} rule={}", recordId, field, STYLE_RECORDING_ACT);
 			return dropField(recordId, field, STYLE_RECORDING_ACT, node, value.length(), RECORDING_ACT_CORRECTION);
 		}
@@ -1047,20 +1060,28 @@ public class RecordAnalysisService {
 	 * support는 문장마다 따로 검사해 위반한 문장만 버리고 나머지는 남긴다(한 문장 때문에 코멘트 전체가 사라지지 않게).
 	 * 남은 문장이 없을 때만 null이고, 그때는 첫 위반 이유가 재호출 교정에 쓰인다. 길이 한도는 전체 기준이다.
 	 */
-	private String sanitizeSupport(JsonNode node, Long recordId, AnalysisRecordInput record, String corpus) {
+	private String sanitizeSupport(JsonNode node, Long recordId, AnalysisRecordInput record, String corpus,
+			String historyText, AnalysisHobbyInput hobby) {
 		if (!node.isTextual() || node.asText().trim().length() > SUPPORT_TEXT_MAX) {
 			return sanitizeChangeField(node, "support", SUPPORT_TEXT_MAX, recordId, true, record, corpus);
 		}
 		List<String> sentences = splitSentences(node.asText().trim());
-		if (sentences.size() < 2) {
+		if (sentences.isEmpty()) {
 			return sanitizeChangeField(node, "support", SUPPORT_TEXT_MAX, recordId, true, record, corpus);
 		}
+		String hobbyText = hobby == null ? "" : orEmpty(hobby.name()) + " " + orEmpty(hobby.goal());
 		List<String> kept = new ArrayList<>();
 		String firstCode = null;
 		String firstReason = null;
 		for (String sentence : sentences) {
 			String ok = sanitizeChangeField(com.fasterxml.jackson.databind.node.TextNode.valueOf(sentence), "support",
 					SUPPORT_TEXT_MAX, recordId, true, record, corpus);
+			if (ok != null && record != null && prevOnlyToken(ok, record, historyText, hobbyText) != null) {
+				log.warn("STYLE_VIOLATION recordId={} field=support rule={}", recordId, STYLE_PREV_ONLY);
+				lastFieldCode.set(STYLE_PREV_ONLY);
+				lastDropReason.set(PREV_ONLY_CORRECTION);
+				ok = null;
+			}
 			if (ok != null) {
 				kept.add(ok);
 			} else if (firstCode == null) {
@@ -1087,6 +1108,27 @@ public class RecordAnalysisService {
 		lastFieldCode.remove();
 		lastDropReason.remove();
 		return String.join(" ", kept);
+	}
+
+	static final String STYLE_PREV_ONLY = "PREV_ONLY";
+	static final String PREV_ONLY_CORRECTION = "지난 기록에만 있던 말을 끌어오지 않고 이번 기록에 나온 말로만 써요";
+
+	/** 이전 기록에는 있고 이번 기록(내용·막힌 점·나아진 점)과 분야에는 없는 3글자 이상 낱말을 문장이 쓰면 그 낱말을 준다. */
+	static String prevOnlyToken(String sentence, AnalysisRecordInput record, String historyText, String hobbyText) {
+		if (historyText == null || historyText.isBlank()) {
+			return null;
+		}
+		String current = orEmpty(record.content()) + " " + record.allNotesText() + " " + orEmpty(hobbyText);
+		for (String token : meaningTokens(sentence)) {
+			if (token.length() >= 3 && looseContains(historyText, token) && !looseContains(current, token)) {
+				return token;
+			}
+		}
+		return null;
+	}
+
+	private static String orEmpty(String value) {
+		return value == null ? "" : value;
 	}
 
 	/** 마침표·물음표·느낌표 뒤(공백 또는 끝)에서 문장을 자른다. 구두점은 문장에 남긴다. */
@@ -1278,6 +1320,7 @@ public class RecordAnalysisService {
 		// reason은 부가 설명이라 없거나 비어 있어도 카드는 살린다(화면은 reason 없이 분만 보여 준다).
 		String reason = reasonNode.isTextual() ? reasonNode.asText().trim() : "";
 		int minutes = minutesNode.asInt();
+		String softCode = null;
 		java.util.regex.Matcher said = TEXT_MINUTES.matcher(text);
 		if (said.find()) {
 			int stated = Integer.parseInt(said.group(1));
@@ -1292,6 +1335,9 @@ public class RecordAnalysisService {
 				String cleaned = TEXT_MINUTES_PHRASE.matcher(text).replaceAll("").replaceAll("\\s{2,}", " ").trim();
 				if (!cleaned.isEmpty()) {
 					text = cleaned;
+				}
+				if (BROKEN_PARTICLE.matcher(text).find()) {
+					softCode = "BROKEN_TEXT";
 				}
 				minutes = Math.max(NEXT_ACTION_MIN_MINUTES, Math.min(NEXT_ACTION_MAX_MINUTES, minutes));
 				log.info("NEXT_ACTION_MINUTES_CLAMPED recordId={}", recordId);
@@ -1347,10 +1393,16 @@ public class RecordAnalysisService {
 					return dropped(recordId, soft, actionNode);
 				}
 				log.warn("NEXT_ACTION_SOFT recordId={} reason={} raw={}", recordId, soft, rawOf(actionNode));
-				if ("NO_INPUT_WORD".equals(soft)) {
-					lastNextActionSoft.set(soft);
+				if (softCode == null) {
+					softCode = soft;
 				}
 			}
+		}
+		if (softCode == null && UNITLESS_NUMBER.matcher(text).find()) {
+			softCode = "UNITLESS_NUMBER";
+		}
+		if (softCode != null) {
+			lastNextActionSoft.set(softCode);
 		}
 		return new StoredNextAction(text, minutes, null, reason.isEmpty() ? null : reason, evidenceId);
 	}
@@ -1542,11 +1594,16 @@ public class RecordAnalysisService {
 	static final String STYLE_DEMONSTRATIVE = "DEMONSTRATIVE";
 	static final String DEMONSTRATIVE_CORRECTION = "코멘트가 앞 문장 없이도 뜻이 통하게, 지시어(그·이·이전에)로 시작하지 않는 2문장으로 써요";
 
+	private static final java.util.regex.Pattern EMPATHY_FORM = java.util.regex.Pattern
+			.compile("(?:답답|뿌듯|개운|후련|홀가분)하(?:셨겠|시겠|셨을 ?텐데|실 ?텐데)");
+
 	/** 기록 글에 없는데 감정 이름을 인용했으면 그 어간을 준다. */
 	static String quotedFeelingName(String value, AnalysisRecordInput record) {
 		String source = (record.content() == null ? "" : record.content()) + " " + record.allNotesText();
+		// "답답하셨겠어요", "뿌듯하실 텐데" 같은 공감 서술은 인용이 아니라 허용한다.
+		String checked = EMPATHY_FORM.matcher(value).replaceAll("");
 		for (String stem : FEELING_NAME_STEMS) {
-			if (value.contains(stem) && !source.contains(stem)) {
+			if (checked.contains(stem) && !source.contains(stem)) {
 				return stem;
 			}
 		}
@@ -1617,8 +1674,18 @@ public class RecordAnalysisService {
 		return DIGITS.matcher(text).find() ? text.replace("늘었", "") : text;
 	}
 
+	/** "~하다 보면 ~질 거예요"처럼 조건을 단 격려는 예측 단정이 아니라 허용한다. 보장 표현(반드시·분명 …거예요)은 계속 막는다. */
+	private static final java.util.regex.Pattern CONDITIONAL_ENCOURAGEMENT = java.util.regex.Pattern
+			.compile("(?:다 보면|해 가면|가면|하면|보면)[^.!?]{0,30}?(?:될|질|느껴질|있을|생길|알게 될) ?(?:거예요|거에요|수 있어요)");
+	private static final java.util.regex.Pattern GUARANTEE = java.util.regex.Pattern
+			.compile("(?:반드시|분명|틀림없|확실히|무조건)[^.!?]*(?:거예요|거에요|것이에요|겁니다)");
+
 	private boolean containsForbiddenWord(String text) {
-		return FORBIDDEN_WORDS.stream().anyMatch(text::contains);
+		if (GUARANTEE.matcher(text).find()) {
+			return true;
+		}
+		String checked = CONDITIONAL_ENCOURAGEMENT.matcher(text).replaceAll("");
+		return FORBIDDEN_WORDS.stream().anyMatch(checked::contains);
 	}
 
 	private String truncate(String text, int maxLength) {

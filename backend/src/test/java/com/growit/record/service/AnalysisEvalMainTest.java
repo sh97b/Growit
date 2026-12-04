@@ -67,7 +67,7 @@ class AnalysisEvalMainTest {
 		assertThat(AnalysisEvalMain.autoChecks(bad, record)).contains("길이>100", "기록행위", "격식체", "숫자나열", "상태단정", "상투끝맺음");
 
 		StoredAnalysis fine = analysis("전환은 처음엔 늦는 게 흔해요. 천천히 해 봐요.");
-		assertThat(AnalysisEvalMain.autoChecks(fine, record)).isEmpty();
+		assertThat(AnalysisEvalMain.autoChecks(fine, record)).containsExactly("말건넴없음(표시)");
 		assertThat(AnalysisEvalMain.autoChecks(new StoredAnalysis("t", List.of(), List.of(), null, null, null, 25, "m", null, null), record))
 				.containsExactly("nextAction없음");
 	}
