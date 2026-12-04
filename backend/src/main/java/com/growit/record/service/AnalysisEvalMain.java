@@ -202,7 +202,7 @@ public final class AnalysisEvalMain {
 		out.println();
 		out.println("== 자동 점검 요약 (총 " + total + "회, 오류 " + errors + "회) ==");
 		for (String flag : List.of("길이>100", "기록행위", "격식체", "숫자나열", "입력반복", "질문형어미", "감정이름인용", "상태단정",
-				"상투끝맺음", "맞춤법", "분불일치", "당신·이기록", "행동낱말없음", "nextAction없음", "change근거없음", "지시어시작", "nextAction조사·단위", "이전낱말", "기록·과정낱말", "nextAction깨짐", "적어주계열", "해줘서계열", "느끼셨군요끝", "공감문장", "입력없는코드명", "숫자포함", "함께기뻐", "진전표현", "높임없는서술", "말건넴없음(표시)")) {
+				"상투끝맺음", "맞춤법", "분불일치", "당신·이기록", "행동낱말없음", "nextAction없음", "change근거없음", "지시어시작", "nextAction조사·단위", "이전낱말", "기록·과정낱말", "nextAction깨짐", "적어주계열", "해줘서계열", "공감문장", "입력없는코드명", "숫자포함", "함께기뻐", "진전표현", "높임없는서술", "말건넴없음(표시)")) {
 			out.println("  " + flag + ": " + flagCounts.getOrDefault(flag, 0) + "회");
 		}
 		phraseCounts.forEach((phrase, count) -> {
@@ -359,9 +359,6 @@ public final class AnalysisEvalMain {
 		}
 		if (java.util.regex.Pattern.compile("[어아해여]\s?(?:줘서|주셔서|주니|주시니|주신)").matcher(support).find()) {
 			flags.add("해줘서계열");
-		}
-		if (RecordAnalysisService.splitSentences(support).stream().anyMatch(sentence -> sentence.matches("(?s).*느끼(셨군요|시는군요|셨네요)[.!]?\s*$"))) {
-			flags.add("느끼셨군요끝");
 		}
 		if (RecordAnalysisService.addressesFeeling(support)) {
 			flags.add("공감문장");

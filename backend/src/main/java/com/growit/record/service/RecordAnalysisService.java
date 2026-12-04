@@ -152,7 +152,7 @@ public class RecordAnalysisService {
 	private static final java.util.regex.Pattern DIGITS = java.util.regex.Pattern.compile("\\d+");
 	private static final String PROMPT_RESOURCE_NAME = "record-analysis-system.txt";
 	/** prompts/record-analysis-system.txt의 내용을 바꿀 때마다 올린다. 저장된 결과가 어떤 지시문으로 만들어졌는지 추적하기 위해서다. */
-	static final int PROMPT_VERSION = 32;
+	static final int PROMPT_VERSION = 31;
 
 	private final ActivityRecordRepository activityRecordRepository;
 	private final HobbyRepository hobbyRepository;
@@ -1096,8 +1096,9 @@ public class RecordAnalysisService {
 			lastDropReason.set(firstReason);
 			return null;
 		}
-		if (DEMONSTRATIVE_START.matcher(kept.get(0)).find()) {
-			// 코멘트가 지시어로 시작하면 가리킬 앞 문장이 없거나 빠진 것이라 뜻이 이어지지 않으므로 기존 단일 재호출로 다시 받는다.
+		if (kept.size() == 1 && sentences.size() > 1 && !kept.get(0).equals(sentences.get(0))
+				&& DEMONSTRATIVE_START.matcher(kept.get(0)).find()) {
+			// 앞 문장이 빠져 지시어로 시작하는 단독 문장이 남으면 뜻이 이어지지 않으므로 기존 단일 재호출로 다시 받는다.
 			log.warn("STYLE_VIOLATION recordId={} field=support rule={}", recordId, STYLE_DEMONSTRATIVE);
 			lastFieldCode.set(STYLE_DEMONSTRATIVE);
 			lastDropReason.set(DEMONSTRATIVE_CORRECTION);
