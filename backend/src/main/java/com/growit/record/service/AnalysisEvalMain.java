@@ -158,6 +158,12 @@ public final class AnalysisEvalMain {
 					StoredNextAction next = analysis.nextAction();
 					out.println("  next   : " + (next == null ? "-" : next.text() + " (" + next.minutes() + "분)"));
 					out.println("  logs   : " + (logTags.isEmpty() ? "-" : String.join(", ", logTags)));
+					for (ILoggingEvent event : appender.list) {
+						String message = event.getFormattedMessage();
+						if (message.contains("field=support") && message.contains("raw=") || message.contains("SUPPORT_SENTENCE_DROPPED") && message.contains("raw=")) {
+							out.println("  삭제   : " + message.replaceAll("^.*?(reason=|rule=)", "$1"));
+						}
+					}
 					List<String> flags = autoChecks(analysis, built.record(), built.input().corpus(), historyOf(step), step.hobby() + " " + step.goal());
 					out.println("  checks : " + (flags.isEmpty() ? "-" : String.join(", ", flags)));
 					if (support == null || support.isBlank()) {
@@ -196,7 +202,7 @@ public final class AnalysisEvalMain {
 		out.println();
 		out.println("== 자동 점검 요약 (총 " + total + "회, 오류 " + errors + "회) ==");
 		for (String flag : List.of("길이>100", "기록행위", "격식체", "숫자나열", "입력반복", "질문형어미", "감정이름인용", "상태단정",
-				"상투끝맺음", "맞춤법", "분불일치", "당신·이기록", "행동낱말없음", "nextAction없음", "change근거없음", "지시어시작", "nextAction조사·단위", "이전낱말", "기록·과정낱말", "nextAction깨짐", "적어주계열", "해줘서계열", "숫자포함", "함께기뻐", "진전표현", "높임없는서술", "말건넴없음(표시)")) {
+				"상투끝맺음", "맞춤법", "분불일치", "당신·이기록", "행동낱말없음", "nextAction없음", "change근거없음", "지시어시작", "nextAction조사·단위", "이전낱말", "기록·과정낱말", "nextAction깨짐", "적어주계열", "해줘서계열", "공감문장", "입력없는코드명", "숫자포함", "함께기뻐", "진전표현", "높임없는서술", "말건넴없음(표시)")) {
 			out.println("  " + flag + ": " + flagCounts.getOrDefault(flag, 0) + "회");
 		}
 		phraseCounts.forEach((phrase, count) -> {
@@ -354,6 +360,13 @@ public final class AnalysisEvalMain {
 		if (java.util.regex.Pattern.compile("[어아해여]\s?(?:줘서|주셔서|주니|주시니|주신)").matcher(support).find()) {
 			flags.add("해줘서계열");
 		}
+		if (RecordAnalysisService.addressesFeeling(support)) {
+			flags.add("공감문장");
+		}
+		if (action != null && java.util.regex.Pattern.compile("(?<![A-Za-z0-9])[A-G][#b]?(?:m|7|maj7|m7|sus4|dim)?(?![A-Za-z0-9])").matcher(action.text()).results()
+				.map(java.util.regex.MatchResult::group).anyMatch(code -> code.length() >= 2 && !corpusOrEmpty(corpus).contains(code))) {
+			flags.add("입력없는코드명");
+		}
 		if (support.chars().anyMatch(c -> c >= '0' && c <= '9')) {
 			flags.add("숫자포함");
 		}
@@ -398,6 +411,10 @@ public final class AnalysisEvalMain {
 			flags.add("상투끝맺음");
 		}
 		return flags;
+	}
+
+	private static String corpusOrEmpty(String corpus) {
+		return corpus == null ? "" : corpus;
 	}
 
 	private static String nullToDash(String value) {

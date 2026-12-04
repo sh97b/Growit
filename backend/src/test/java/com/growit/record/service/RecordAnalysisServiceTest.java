@@ -247,7 +247,7 @@ class RecordAnalysisServiceTest {
 		service(enabledProperties()).analyze(current.getId(), 1L);
 
 		ActivityRecord result = activityRecordRepository.findById(current.getId()).orElseThrow();
-		assertThat(result.getAiAnalysis()).contains("\"promptVersion\":30").contains("\"model\":\"model\"");
+		assertThat(result.getAiAnalysis()).contains("\"promptVersion\":31").contains("\"model\":\"model\"");
 	}
 
 	@Test
@@ -761,7 +761,7 @@ class RecordAnalysisServiceTest {
 	@Test
 	void change_promptVersionIsThirtyAndOldSingleSentenceResultsStillRead() {
 		ActivityRecord result = analyzeWithChange("전환을 이어 쳤어요.", "이어 간 게 멋져요.", true);
-		assertThat(result.getAiAnalysis()).contains("\"promptVersion\":30");
+		assertThat(result.getAiAnalysis()).contains("\"promptVersion\":31");
 
 		StoredAnalysis old = service(enabledProperties()).readJson("{\"title\":\"예전\",\"tags\":[],"
 				+ "\"relatedRecordIds\":[],\"change\":{\"text\":\"지난번엔 끊겼는데 오늘은 이어 쳤어요\",\"evidenceRecordId\":1},"
@@ -1584,7 +1584,7 @@ org.mockito.Mockito.clearInvocations(aiChatClient);
 		assertThat(old.change().resolvedCardKind()).isEqualTo("COMFORT");
 		StoredAnalysis fresh = service(enabledProperties()).readJson("{\"title\":\"연습\",\"tags\":[],"
 				+ "\"relatedRecordIds\":[],\"change\":{\"text\":null,\"support\":\"단서가 돼요\",\"evidenceRecordId\":1,\"cardKind\":\"STRENGTH\"},"
-				+ "\"promptVersion\":30,\"model\":\"m\"}");
+				+ "\"promptVersion\":31,\"model\":\"m\"}");
 		assertThat(fresh.change().resolvedCardKind()).isEqualTo("STRENGTH");
 	}
 
@@ -1971,9 +1971,8 @@ org.mockito.Mockito.clearInvocations(aiChatClient);
 		assertThat(RecordAnalysisService.echoedInput("손끝 움직임이 차분해지는 중이에요.", record)).isNull();
 		assertThat(RecordAnalysisService.META_PHRASE.matcher("이 기록은 전환이 핵심이에요.").find()).isTrue();
 		assertThat(RecordAnalysisService.META_PHRASE.matcher("당신의 손끝이 풀려요.").find()).isTrue();
-		assertThat(RecordAnalysisService.quotedFeelingName("답답함이 느껴져요.", record)).isEqualTo("답답");
-		assertThat(RecordAnalysisService.quotedFeelingName("답답함이 느껴져요.",
-				new AnalysisRecordInput("d", "답답했다", null, "답답함", 5, 1L, "HARD", false))).isNull();
+		assertThat(RecordAnalysisService.quotedFeelingName("답답함을 느끼셨군요.", record)).isNotNull();
+		assertThat(RecordAnalysisService.quotedFeelingName("답답하셨겠어요.", record)).isNull();
 
 		java.util.List<String> logs = captureLogs();
 		ActivityRecord result = t14Analyze(Feeling.NEUTRAL, CASE1, "어디가 늦는지 모르겠다", null, null,
@@ -2065,10 +2064,15 @@ org.mockito.Mockito.clearInvocations(aiChatClient);
 	@Test
 	void fix5f_feelingNameEmpathyFormIsAllowed_nounQuotesAreDropped() {
 		AnalysisRecordInput record = new AnalysisRecordInput("d", "F 코드를 쳤다", null, "답답함", 20, 1L, "HARD", false);
-		assertThat(RecordAnalysisService.quotedFeelingName("답답하셨겠어요.", record)).isNull();
-		assertThat(RecordAnalysisService.quotedFeelingName("뿌듯하실 텐데 쉬세요.", record)).isNull();
-		assertThat(RecordAnalysisService.quotedFeelingName("답답함이 남아 있지만 괜찮아요.", record)).isEqualTo("답답");
-		assertThat(RecordAnalysisService.quotedFeelingName("개운한 마음으로 마무리해요.", record)).isEqualTo("개운");
+		for (String ok : new String[] {"답답하셨겠어요.", "뿌듯하실 텐데 쉬세요.", "숨 쉬는 타이밍이 아직 어렵게 느껴져 답답하시군요.",
+				"답답한 마음이 들었을 때도 멈추지 않고 이어가셨군요.", "개운한 마음이 다음에도 이어지길 바라요.", "그 개운함이 이어지길 바라요."}) {
+			assertThat(RecordAnalysisService.quotedFeelingName(ok, record)).as(ok).isNull();
+		}
+		for (String bad : new String[] {"'답답함'이 느껴지셨군요.", "답답함을 느끼셨군요.", "답답함이라고 쓰셨군요.", "\"뿌듯함\"이 남았군요."}) {
+			assertThat(RecordAnalysisService.quotedFeelingName(bad, record)).as(bad).isNotNull();
+		}
+		assertThat(RecordAnalysisService.addressesFeeling("답답하시군요.")).isTrue();
+		assertThat(RecordAnalysisService.addressesFeeling("천천히 가도 괜찮아요.")).isFalse();
 	}
 
 	@Test

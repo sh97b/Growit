@@ -152,7 +152,7 @@ public class RecordAnalysisService {
 	private static final java.util.regex.Pattern DIGITS = java.util.regex.Pattern.compile("\\d+");
 	private static final String PROMPT_RESOURCE_NAME = "record-analysis-system.txt";
 	/** prompts/record-analysis-system.txt의 내용을 바꿀 때마다 올린다. 저장된 결과가 어떤 지시문으로 만들어졌는지 추적하기 위해서다. */
-	static final int PROMPT_VERSION = 30;
+	static final int PROMPT_VERSION = 31;
 
 	private final ActivityRecordRepository activityRecordRepository;
 	private final HobbyRepository hobbyRepository;
@@ -1072,14 +1072,14 @@ public class RecordAnalysisService {
 			String ok = sanitizeChangeField(com.fasterxml.jackson.databind.node.TextNode.valueOf(sentence), "support",
 					SUPPORT_TEXT_MAX, recordId, true, record, corpus);
 			if (ok != null && record != null && prevOnlyToken(ok, record, historyText, hobbyText) != null) {
-				log.warn("STYLE_VIOLATION recordId={} field=support rule={}", recordId, STYLE_PREV_ONLY);
+				log.warn("STYLE_VIOLATION recordId={} field=support rule={} raw={}", recordId, STYLE_PREV_ONLY, ok);
 				lastFieldCode.set(STYLE_PREV_ONLY);
 				lastDropReason.set(PREV_ONLY_CORRECTION);
 				ok = null;
 			}
 			String safety = ok == null || record == null ? null : supportSafetyViolation(ok, record, historyText);
 			if (safety != null) {
-				log.warn("SUPPORT_SENTENCE_DROPPED recordId={} reason={}", recordId, safety);
+				log.warn("SUPPORT_SENTENCE_DROPPED recordId={} reason={} raw={}", recordId, safety, ok);
 				lastFieldCode.set(safety);
 				lastDropReason.set(safetyCorrection(safety));
 				ok = null;
@@ -1587,11 +1587,9 @@ public class RecordAnalysisService {
 	static final String STYLE_FEELING_NAME = "FEELING_NAME";
 	static final String INPUT_ECHO_CORRECTION = "사용자가 쓴 숫자·구절을 그대로 다시 말하지 않고 그 기록이 보여 주는 뜻을 새 말로 써요";
 	static final String META_PHRASE_CORRECTION = "'이 기록은'·'이 기록에' 같은 말과 '당신' 호칭을 쓰지 않아요";
-	static final String FEELING_NAME_CORRECTION = "감정 이름(답답함·뿌듯함 등)을 글에 인용하지 않아요";
+	static final String FEELING_NAME_CORRECTION = "감정 이름을 따옴표나 '~이라고'로 명사 그대로 인용하지 말고, 마음을 알아주는 말(형용사·높임 활용)로 건네요";
 	/** 코멘트가 자기 자신을 가리키는 메타 표현과 호칭. */
 	static final java.util.regex.Pattern META_PHRASE = java.util.regex.Pattern.compile("이 기록|당신");
-	/** 감정 칸에만 있을 수 있는 감정 이름의 어간. 기록 글에 같은 낱말이 있으면 인용이 아니다. */
-	static final List<String> FEELING_NAME_STEMS = List.of("답답", "뿌듯", "개운", "후련", "홀가분");
 
 	/**
 	 * 문장이 기록 글(내용·막힌 점·나아진 점)의 숫자를 두 개 이상 다시 읽거나(15번 중 9번처럼) 15글자 이상 연속으로 같은 구절을
@@ -1626,20 +1624,23 @@ public class RecordAnalysisService {
 	static final String STYLE_DEMONSTRATIVE = "DEMONSTRATIVE";
 	static final String DEMONSTRATIVE_CORRECTION = "코멘트가 앞 문장 없이도 뜻이 통하게, 지시어(그·이·이전에)로 시작하지 않는 2문장으로 써요";
 
-	private static final java.util.regex.Pattern EMPATHY_FORM = java.util.regex.Pattern
-			.compile("(?:답답|뿌듯|개운|후련|홀가분)하(?:셨겠|시겠|셨을 ?텐데|실 ?텐데)");
+	/**
+	 * 감정 이름을 명사 그대로 인용하는 형태만 막는다: 따옴표로 감싼 감정어('답답함'), 감정 명사 + 을/를/이라고/이라는.
+	 * "답답하셨겠어요", "답답한 마음", "개운한 마음" 같은 건네는 형태(형용사·높임 활용)는 사용자가 고른 감정을 마음 알아주기에
+	 * 쓰는 것이라 허용한다.
+	 */
+	private static final java.util.regex.Pattern FEELING_NOUN_QUOTE = java.util.regex.Pattern.compile(
+			"[\"'‘“]\s*(?:답답|뿌듯|개운|후련|홀가분)[가-힣]{0,3}\s*[\"'’”]|(?:답답|뿌듯|개운|후련|홀가분)함(?:을|를|이라고|이라는|이란|라고|이라 )");
 
-	/** 기록 글에 없는데 감정 이름을 인용했으면 그 어간을 준다. */
+	/** 감정 이름을 명사로 인용했으면 그 조각을 준다. */
 	static String quotedFeelingName(String value, AnalysisRecordInput record) {
-		String source = (record.content() == null ? "" : record.content()) + " " + record.allNotesText();
-		// "답답하셨겠어요", "뿌듯하실 텐데" 같은 공감 서술은 인용이 아니라 허용한다.
-		String checked = EMPATHY_FORM.matcher(value).replaceAll("");
-		for (String stem : FEELING_NAME_STEMS) {
-			if (checked.contains(stem) && !source.contains(stem)) {
-				return stem;
-			}
-		}
-		return null;
+		java.util.regex.Matcher m = FEELING_NOUN_QUOTE.matcher(value);
+		return m.find() ? m.group() : null;
+	}
+
+	/** 감정을 상대에게 건네는 형태(답답하셨겠어요·답답한 마음 등)가 들어 있는지. EV1 집계용. */
+	static boolean addressesFeeling(String value) {
+		return java.util.regex.Pattern.compile("(?:답답|뿌듯|개운|후련|홀가분|힘들|힘드|피곤|지치|지친|막막|속상|아쉬)(?:하시|하셨|한 마음|한 기분|하실|해서|하지|하죠)|마음").matcher(value).find();
 	}
 
 	private static final java.util.regex.Pattern LATIN_OR_NUMBER_WORD = java.util.regex.Pattern
