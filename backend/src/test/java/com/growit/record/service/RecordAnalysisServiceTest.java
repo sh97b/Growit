@@ -1967,7 +1967,7 @@ org.mockito.Mockito.clearInvocations(aiChatClient);
 	void fix5d_supportSentencesWithInputEchoMetaPhraseOrFeelingNameAreDroppedAlone() {
 		AnalysisRecordInput record = new AnalysisRecordInput("d", "C→Am 전환을 15번 중 12번 쳤다", "새끼손가락이 늦다", "답답함", 20, 1L, "HARD", false);
 		assertThat(RecordAnalysisService.echoedInput("15번 중 12번이면 충분해요.", record)).isNotNull();
-		assertThat(RecordAnalysisService.echoedInput("새끼손가락이 늦다는 점이 보여요.", record)).isNotNull();
+		assertThat(RecordAnalysisService.echoedInput("새끼손가락이 늦다는 점이 보여요.", record)).isNull();
 		assertThat(RecordAnalysisService.echoedInput("손끝 움직임이 차분해지는 중이에요.", record)).isNull();
 		assertThat(RecordAnalysisService.META_PHRASE.matcher("이 기록은 전환이 핵심이에요.").find()).isTrue();
 		assertThat(RecordAnalysisService.META_PHRASE.matcher("당신의 손끝이 풀려요.").find()).isTrue();
@@ -1992,11 +1992,51 @@ org.mockito.Mockito.clearInvocations(aiChatClient);
 		java.util.List<String> logs = captureLogs();
 		ActivityRecord r = analyzeSequence("기타", "코드 전환", CASE1, "어디가 늦는지 모르겠다", Feeling.NEUTRAL,
 				metaBody("{\"text\":null,\"support\":\"손끝이 차분해지는 중이에요.\",\"evidenceRecordId\":%ID%}",
-						metaAction("코드 전환을 20분 동안 천천히 쳐 봐요", 5)),
-				metaBody("{\"text\":null,\"support\":\"손끝이 차분해지는 중이에요.\",\"evidenceRecordId\":%ID%}",
-						metaAction("코드 전환을 5분 동안 천천히 쳐 봐요", 5)));
-		assertThat(r.getAiAnalysis()).contains("\"minutes\":5").contains("5분 동안");
+						metaAction("코드 전환을 8분 동안 천천히 쳐 봐요", 5)));
+		assertThat(r.getAiAnalysis()).contains("\"minutes\":8").contains("8분 동안");
 		assertThat(logs).anyMatch(l -> l.contains("NEXT_ACTION_MINUTES_SYNCED"));
+	}
+
+	@Test
+	void fix5e_outOfRangeMinutesInText_areRemovedFromTheText_andNextActionSurvives() {
+		java.util.List<String> logs = captureLogs();
+		ActivityRecord r = analyzeSequence("기타", "코드 전환", CASE1, "어디가 늦는지 모르겠다", Feeling.NEUTRAL,
+				metaBody("{\"text\":null,\"support\":\"손끝이 차분해지는 중이에요.\",\"evidenceRecordId\":%ID%}",
+						metaAction("코드 전환을 15분 동안 천천히 쳐 봐요", 5)));
+		assertThat(r.getAiAnalysis()).contains("\"minutes\":5").contains("\"text\":\"코드 전환을 천천히 쳐 봐요\"")
+				.doesNotContain("15분");
+		assertThat(logs).anyMatch(l -> l.contains("NEXT_ACTION_MINUTES_CLAMPED"));
+		org.mockito.Mockito.verify(aiChatClient, org.mockito.Mockito.times(1)).complete(anyString(), anyString());
+	}
+
+	@Test
+	void fix5e_changeNeedsNumbersOrImprovementInTheCurrentRecord() {
+		AnalysisRecordInput noNumbers = new AnalysisRecordInput("d", "F 코드를 쳤다", null, "뿌듯함", 25, 1L, "GOOD", false);
+		String history = "C에서 Am으로 넘어가는 전환을 15번 중 9번 깨끗하게 쳤다";
+		assertThat(RecordAnalysisService.changeGroundedInRecord("C에서 Am으로 넘어갈 때 15번 중 9번 깨끗하게 친 데서 오늘은 전환이 부드러워졌다", noNumbers, history)).isFalse();
+		assertThat(RecordAnalysisService.changeGroundedInRecord("코드 바꿀 때 손이 느리다에서 C 코드만 쳐 보는 것으로 이어졌군요", noNumbers, history)).isFalse();
+		AnalysisRecordInput improved = new AnalysisRecordInput("d", "F 코드를 쳤다", null, "뿌듯함", 25, 1L, "GOOD", true, "전환이 한결 부드러웠다", null);
+		assertThat(RecordAnalysisService.changeGroundedInRecord("전환이 이전보다 부드러워졌어요", improved, history)).isTrue();
+		assertThat(RecordAnalysisService.changeGroundedInRecord("깨끗하게 친 횟수가 9번에서 더 늘었어요", improved, history)).isFalse();
+		AnalysisRecordInput numbers = new AnalysisRecordInput("d", "같은 전환을 20번 중 15번 깨끗하게 쳤다", null, "뿌듯함", 20, 1L, "GOOD", false);
+		assertThat(RecordAnalysisService.changeGroundedInRecord("전환 성공이 9/15에서 15/20으로 늘었다", numbers, history)).isTrue();
+	}
+
+	@Test
+	void fix5e_inputEchoNeedsTwoRecordNumbersOrALongPhrase_andLoneDemonstrativeRetries() {
+		AnalysisRecordInput record = new AnalysisRecordInput("d", "퇴근 후 20분 뛰었다 4쪽도 읽었다", "새끼손가락이 늦다", "평온", 20, 1L, "NEUTRAL", false);
+		assertThat(RecordAnalysisService.echoedInput("퇴근 후 지친 몸으로도 20분 뛰었군요.", record)).isNull();
+		assertThat(RecordAnalysisService.echoedInput("새끼손가락이 늦다는 점이 보여요.", record)).isNull();
+		assertThat(RecordAnalysisService.echoedInput("20분 뛰고 4쪽 읽으셨군요.", record)).isNotNull();
+		assertThat(RecordAnalysisService.echoedInput("퇴근 후 20분 뛰었다 4쪽도 읽었다는 말이에요", record)).isNotNull();
+		assertThat(RecordAnalysisService.DEMONSTRATIVE_START.matcher("그 과정에서 손끝이 풀려요.").find()).isTrue();
+		assertThat(RecordAnalysisService.DEMONSTRATIVE_START.matcher("이어 치는 동안 손끝이 풀려요.").find()).isFalse();
+
+		java.util.List<String> logs = captureLogs();
+		ActivityRecord result = t14Analyze(Feeling.NEUTRAL, CASE1, "어디가 늦는지 모르겠다", null, null,
+				cj(null, "어디가 늦는지 적으셨네요. 그 과정에서 손끝이 풀려요."), cj(null, "전환은 손끝이 풀리며 빨라져요. 천천히 해 봐요."));
+		assertThat(storedChangeOf(result).support()).isEqualTo("전환은 손끝이 풀리며 빨라져요. 천천히 해 봐요.");
+		assertThat(logs).anyMatch(l -> l.contains("STYLE_VIOLATION") && l.contains("rule=DEMONSTRATIVE"));
 		org.mockito.Mockito.verify(aiChatClient, org.mockito.Mockito.times(2)).complete(anyString(), anyString());
 	}
 }

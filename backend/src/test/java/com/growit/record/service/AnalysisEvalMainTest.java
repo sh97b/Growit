@@ -69,7 +69,7 @@ class AnalysisEvalMainTest {
 		StoredAnalysis fine = analysis("전환은 처음엔 늦는 게 흔해요. 천천히 해 봐요.");
 		assertThat(AnalysisEvalMain.autoChecks(fine, record)).isEmpty();
 		assertThat(AnalysisEvalMain.autoChecks(new StoredAnalysis("t", List.of(), List.of(), null, null, null, 25, "m", null, null), record))
-				.isEmpty();
+				.containsExactly("nextAction없음");
 	}
 
 	@Test
@@ -82,6 +82,7 @@ class AnalysisEvalMainTest {
 	}
 
 	private StoredAnalysis analysis(String support) {
-		return new StoredAnalysis("t", List.of(), List.of(), new StoredChange(null, 1L, support, "COMFORT"), null, null, 25, "m", null, null);
+		return new StoredAnalysis("t", List.of(), List.of(), new StoredChange(null, 1L, support, "COMFORT"), null, null, 25, "m",
+				new StoredNextAction("전환을 천천히 쳐 봐요", 5, null, null, 1L), null);
 	}
 }

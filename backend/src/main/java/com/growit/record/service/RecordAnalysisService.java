@@ -49,6 +49,8 @@ public class RecordAnalysisService {
 	private static final int NEXT_ACTION_TEXT_MAX = 80;
 	private static final int NEXT_ACTION_MIN_MINUTES = 5;
 	private static final int NEXT_ACTION_MAX_MINUTES = 10;
+	private static final java.util.regex.Pattern TEXT_MINUTES_PHRASE = java.util.regex.Pattern
+			.compile("(?<!\\d)\\d{1,3}\\s?분(?:\\s?(?:동안|간|정도|씩|만|안에|이내))?\\s*");
 	private static final java.util.regex.Pattern TEXT_MINUTES = java.util.regex.Pattern.compile("(?<!\\d)(\\d{1,2})\\s?분");
 	/**
 	 * 접근 제한자를 package-private으로 완화함(E1 AI 품질 평가 하네스가 같은 패키지의 테스트에서 재사용).
@@ -765,7 +767,7 @@ public class RecordAnalysisService {
 	}
 
 	private static boolean isHardCode(String code) {
-		return STYLE_RECORDING_ACT.equals(code) || STYLE_UNGROUNDED_STATE.equals(code) || STYLE_INPUT_ECHO.equals(code) || STYLE_META_PHRASE.equals(code) || STYLE_FEELING_NAME.equals(code) || STYLE_REPEAT_PHRASE.equals(code) || "FORBIDDEN".equals(code) || "LENGTH".equals(code) || "NUMBER".equals(code) || "TARGET_SWITCH".equals(code);
+		return STYLE_RECORDING_ACT.equals(code) || STYLE_UNGROUNDED_STATE.equals(code) || STYLE_INPUT_ECHO.equals(code) || STYLE_DEMONSTRATIVE.equals(code) || STYLE_META_PHRASE.equals(code) || STYLE_FEELING_NAME.equals(code) || STYLE_REPEAT_PHRASE.equals(code) || "FORBIDDEN".equals(code) || "LENGTH".equals(code) || "NUMBER".equals(code) || "TARGET_SWITCH".equals(code);
 	}
 
 	private ChangeOutcome sanitizeChange(JsonNode changeNode, Set<Long> allowedIds, Long recordId,
@@ -788,7 +790,8 @@ public class RecordAnalysisService {
 		String text = sanitizeChangeField(changeNode.path("text"), "change", CHANGE_TEXT_MAX, recordId, false, record, corpus);
 		String textDropCode = lastFieldCode.get();
 		String textIssue = text == null && isHardCode(textDropCode) ? lastDropReason.get() : null;
-		if (text != null && record != null && historyText != null && !hasValidComparison(text, record, historyText)) {
+		if (text != null && record != null && historyText != null
+				&& (!hasValidComparison(text, record, historyText) || !changeGroundedInRecord(text, record, historyText))) {
 			// 이전 기록과 같은 기준으로 비교한 문장이 아니면 달라진 점으로 내지 않는다(되풀이를 변화로 표시하지 않기 위해).
 			log.warn("CHANGE_DROPPED recordId={} field=change reason=NO_COMPARISON length={}", recordId, text.length());
 			text = null;
@@ -862,6 +865,26 @@ public class RecordAnalysisService {
 			currentValue |= inCurrent && !inHistory;
 		}
 		return previousValue && currentValue;
+	}
+
+	/**
+	 * change의 근거 검사. 숫자가 있으면 현재 기록에도 숫자가 있고 이전·현재 양쪽 숫자가 각각 들어가야 하고, 현재 기록에 숫자도
+	 * 나아진 점도 없으면 달라진 점으로 낼 근거가 없다(이전 기록 값을 끌어와 지어내는 문장을 막는다).
+	 */
+	static boolean changeGroundedInRecord(String text, AnalysisRecordInput record, String historyText) {
+		String current = (record.content() == null ? "" : record.content()) + " " + record.allNotesText();
+		List<Long> currentNumbers = numbersIn(current);
+		boolean hasImprovement = record.improvement() != null && !record.improvement().isBlank();
+		if (currentNumbers.isEmpty() && !hasImprovement) {
+			return false;
+		}
+		List<Long> textNumbers = numbersIn(text);
+		if (textNumbers.isEmpty()) {
+			return true;
+		}
+		List<Long> historyNumbers = numbersIn(historyText);
+		return !currentNumbers.isEmpty() && textNumbers.stream().anyMatch(historyNumbers::contains)
+				&& textNumbers.stream().anyMatch(currentNumbers::contains);
 	}
 
 	private static boolean looseContains(String source, String token) {
@@ -1048,6 +1071,14 @@ public class RecordAnalysisService {
 		if (kept.isEmpty()) {
 			lastFieldCode.set(firstCode);
 			lastDropReason.set(firstReason);
+			return null;
+		}
+		if (kept.size() == 1 && sentences.size() > 1 && !kept.get(0).equals(sentences.get(0))
+				&& DEMONSTRATIVE_START.matcher(kept.get(0)).find()) {
+			// 앞 문장이 빠져 지시어로 시작하는 단독 문장이 남으면 뜻이 이어지지 않으므로 기존 단일 재호출로 다시 받는다.
+			log.warn("STYLE_VIOLATION recordId={} field=support rule={}", recordId, STYLE_DEMONSTRATIVE);
+			lastFieldCode.set(STYLE_DEMONSTRATIVE);
+			lastDropReason.set(DEMONSTRATIVE_CORRECTION);
 			return null;
 		}
 		if (kept.size() < sentences.size()) {
@@ -1249,11 +1280,21 @@ public class RecordAnalysisService {
 		int minutes = minutesNode.asInt();
 		java.util.regex.Matcher said = TEXT_MINUTES.matcher(text);
 		if (said.find()) {
-			// 글에 적힌 "N분"과 minutes 값이 다르면 글을 기준으로 맞춘다(범위를 벗어나면 아래 RANGE로 버려 기존 재호출 경로를 탄다).
 			int stated = Integer.parseInt(said.group(1));
-			if (stated != minutes) {
-				log.info("NEXT_ACTION_MINUTES_SYNCED recordId={}", recordId);
-				minutes = stated;
+			if (stated >= NEXT_ACTION_MIN_MINUTES && stated <= NEXT_ACTION_MAX_MINUTES) {
+				// 글에 적힌 "N분"을 기준으로 minutes를 맞춘다(재호출 없이 보정).
+				if (stated != minutes) {
+					log.info("NEXT_ACTION_MINUTES_SYNCED recordId={}", recordId);
+					minutes = stated;
+				}
+			} else {
+				// 범위 밖 "N분"은 글에서 지우고 minutes는 5~10으로 맞춘다(제안 전체를 버리지 않는다).
+				String cleaned = TEXT_MINUTES_PHRASE.matcher(text).replaceAll("").replaceAll("\\s{2,}", " ").trim();
+				if (!cleaned.isEmpty()) {
+					text = cleaned;
+				}
+				minutes = Math.max(NEXT_ACTION_MIN_MINUTES, Math.min(NEXT_ACTION_MAX_MINUTES, minutes));
+				log.info("NEXT_ACTION_MINUTES_CLAMPED recordId={}", recordId);
 			}
 		}
 		if (minutes < NEXT_ACTION_MIN_MINUTES || minutes > NEXT_ACTION_MAX_MINUTES) {
@@ -1468,23 +1509,38 @@ public class RecordAnalysisService {
 	/** 감정 칸에만 있을 수 있는 감정 이름의 어간. 기록 글에 같은 낱말이 있으면 인용이 아니다. */
 	static final List<String> FEELING_NAME_STEMS = List.of("답답", "뿌듯", "개운", "후련", "홀가분");
 
-	/** 문장이 기록 글(내용·막힌 점·나아진 점)의 숫자를 다시 말하거나 8글자 이상 같은 구절을 되풀이하면 그 조각을 준다. */
+	/**
+	 * 문장이 기록 글(내용·막힌 점·나아진 점)의 숫자를 두 개 이상 다시 읽거나(15번 중 9번처럼) 15글자 이상 연속으로 같은 구절을
+	 * 되풀이하면 그 조각을 준다. 숫자 하나와 활동·상황·낱말을 짚는 것은 허용한다.
+	 */
 	static String echoedInput(String value, AnalysisRecordInput record) {
 		String source = (record.content() == null ? "" : record.content()) + " " + record.allNotesText();
+		List<Long> sourceNumbers = numbersIn(source);
+		java.util.Set<Long> echoed = new java.util.LinkedHashSet<>();
 		for (long number : numbersIn(value)) {
-			if (number > 2 && numbersIn(source).contains(number)) {
-				return String.valueOf(number);
+			if (number > 2 && sourceNumbers.contains(number)) {
+				echoed.add(number);
 			}
 		}
-		String compact = value.replaceAll("\s+", "");
-		String sourceCompact = source.replaceAll("\s+", "");
-		for (int i = 0; i + 8 <= compact.length(); i++) {
-			if (sourceCompact.contains(compact.substring(i, i + 8))) {
-				return compact.substring(i, i + 8);
+		if (echoed.size() >= 2) {
+			return echoed.toString();
+		}
+		String compact = value.replaceAll("\\s+", "");
+		String sourceCompact = source.replaceAll("\\s+", "");
+		for (int i = 0; i + ECHO_PHRASE_LENGTH <= compact.length(); i++) {
+			if (sourceCompact.contains(compact.substring(i, i + ECHO_PHRASE_LENGTH))) {
+				return compact.substring(i, i + ECHO_PHRASE_LENGTH);
 			}
 		}
 		return null;
 	}
+
+	static final int ECHO_PHRASE_LENGTH = 15;
+	/** 앞 문장이 사라진 채 남으면 뜻이 이어지지 않는 지시어 시작. */
+	static final java.util.regex.Pattern DEMONSTRATIVE_START = java.util.regex.Pattern
+			.compile("^(그 |그런|그래서|그러|그리고|그때|이 |이런|이전에|이후|이어서)");
+	static final String STYLE_DEMONSTRATIVE = "DEMONSTRATIVE";
+	static final String DEMONSTRATIVE_CORRECTION = "코멘트가 앞 문장 없이도 뜻이 통하게, 지시어(그·이·이전에)로 시작하지 않는 2문장으로 써요";
 
 	/** 기록 글에 없는데 감정 이름을 인용했으면 그 어간을 준다. */
 	static String quotedFeelingName(String value, AnalysisRecordInput record) {

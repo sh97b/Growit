@@ -188,7 +188,7 @@ public final class AnalysisEvalMain {
 		out.println();
 		out.println("== 자동 점검 요약 (총 " + total + "회, 오류 " + errors + "회) ==");
 		for (String flag : List.of("길이>100", "기록행위", "격식체", "숫자나열", "입력반복", "질문형어미", "감정이름인용", "상태단정",
-				"상투끝맺음", "맞춤법", "분불일치", "당신·이기록", "행동낱말없음")) {
+				"상투끝맺음", "맞춤법", "분불일치", "당신·이기록", "행동낱말없음", "nextAction없음", "change근거없음", "지시어시작")) {
 			out.println("  " + flag + ": " + flagCounts.getOrDefault(flag, 0) + "회");
 		}
 		phraseCounts.forEach((phrase, count) -> {
@@ -301,6 +301,20 @@ public final class AnalysisEvalMain {
 			flags.add("당신·이기록");
 		}
 		StoredNextAction action = analysis.nextAction();
+		if (action == null) {
+			flags.add("nextAction없음");
+		}
+		if (change != null && change.text() != null) {
+			String current = nullToEmpty(record.content()) + " " + record.allNotesText();
+			boolean hasImprovement = record.improvement() != null && !record.improvement().isBlank();
+			if (!java.util.regex.Pattern.compile("\\d").matcher(current).find() && !hasImprovement) {
+				flags.add("change근거없음");
+			}
+		}
+		if (RecordAnalysisService.splitSentences(support).size() == 1 && !support.isEmpty()
+				&& RecordAnalysisService.DEMONSTRATIVE_START.matcher(support).find()) {
+			flags.add("지시어시작");
+		}
 		if (action != null && corpus != null && RecordAnalysisService.unknownLatinWord(action.text(), corpus) != null) {
 			flags.add("행동낱말없음");
 		}
