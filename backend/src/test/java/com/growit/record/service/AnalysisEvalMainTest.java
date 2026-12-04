@@ -37,7 +37,7 @@ class AnalysisEvalMainTest {
 	@Test
 	void tenScenarios_coverTheRequestedSituations() {
 		List<AnalysisEvalMain.Scenario> scenarios = AnalysisEvalMain.scenarios();
-		assertThat(scenarios).hasSize(10);
+		assertThat(scenarios).hasSize(13);
 		assertThat(scenarios.get(0).steps()).hasSize(2);
 		assertThat(scenarios.get(4).steps().get(0).current().content()).contains("지치고");
 		assertThat(scenarios.get(5).steps().get(0).current().content()).contains("졸려");
@@ -88,6 +88,14 @@ class AnalysisEvalMainTest {
 				"적어 주셨네요. 뛰어 줘서 고마워요. 손을 움직여 주셔서 보기 좋아요.", "COMFORT"), null, null, 29, "m",
 				new StoredNextAction("같은 더 천천히 가볍게 쳐 봐요", 5, null, null, 1L), null);
 		assertThat(AnalysisEvalMain.autoChecks(bad, record)).contains("nextAction깨짐", "적어주계열", "해줘서계열");
+	}
+
+	@Test
+	void autoChecks_fix6_flagDigitsJointJoyProgressAndPlainNarration() {
+		AnalysisRecordInput record = new AnalysisRecordInput("d", "전환을 했다", "박자 맞추기", "답답함", 20, 1L, "HARD", false);
+		StoredAnalysis bad = analysis("퇴근 후 10분 동안 쳤네요. 조금씩 잡아가고 있어요. 함께 기뻐요.");
+		assertThat(AnalysisEvalMain.autoChecks(bad, record)).contains("숫자포함", "진전표현", "함께기뻐", "높임없는서술");
+		assertThat(AnalysisEvalMain.scenarios()).hasSize(13);
 	}
 
 	private StoredAnalysis analysis(String support) {

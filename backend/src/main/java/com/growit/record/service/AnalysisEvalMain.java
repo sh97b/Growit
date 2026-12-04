@@ -37,7 +37,7 @@ public final class AnalysisEvalMain {
 	private static final List<String> FEELING_WORDS = List.of("답답함", "뿌듯함", "개운함", "잘 모르겠");
 	private static final java.util.regex.Pattern TEXT_MINUTES = java.util.regex.Pattern.compile("(?<!\\d)(\\d{1,2})\\s?분");
 	private static final List<String> LOG_KEYWORDS = List.of("CHANGE_DROPPED", "NARRATION", "REPEAT_PHRASE", "STYLE_VIOLATION",
-			"UNGROUNDED_STATE", "RECORDING_ACT", "NEXT_ACTION");
+			"UNGROUNDED_STATE", "RECORDING_ACT", "NEXT_ACTION", "SUPPORT_RETRY", "SUPPORT_SENTENCE_DROPPED");
 
 	private AnalysisEvalMain() {
 	}
@@ -107,6 +107,8 @@ public final class AnalysisEvalMain {
 		List<Set<String>> recentCards = new ArrayList<>();
 		int total = 0;
 		int noCard = 0;
+		int emptySupport = 0;
+		int retryCount = 0;
 		int errors = 0;
 		java.util.Map<String, Integer> flagCounts = new java.util.TreeMap<>();
 		java.util.Map<String, Integer> phraseCounts = new java.util.TreeMap<>();
@@ -158,6 +160,12 @@ public final class AnalysisEvalMain {
 					out.println("  logs   : " + (logTags.isEmpty() ? "-" : String.join(", ", logTags)));
 					List<String> flags = autoChecks(analysis, built.record(), built.input().corpus(), historyOf(step), step.hobby() + " " + step.goal());
 					out.println("  checks : " + (flags.isEmpty() ? "-" : String.join(", ", flags)));
+					if (support == null || support.isBlank()) {
+						emptySupport++;
+					}
+					if (logTags.contains("SUPPORT_RETRY")) {
+						retryCount++;
+					}
 					if (change == null || (change.text() == null && change.support() == null)) {
 						noCard++;
 					}
@@ -188,7 +196,7 @@ public final class AnalysisEvalMain {
 		out.println();
 		out.println("== 자동 점검 요약 (총 " + total + "회, 오류 " + errors + "회) ==");
 		for (String flag : List.of("길이>100", "기록행위", "격식체", "숫자나열", "입력반복", "질문형어미", "감정이름인용", "상태단정",
-				"상투끝맺음", "맞춤법", "분불일치", "당신·이기록", "행동낱말없음", "nextAction없음", "change근거없음", "지시어시작", "nextAction조사·단위", "이전낱말", "기록·과정낱말", "nextAction깨짐", "적어주계열", "해줘서계열", "말건넴없음(표시)")) {
+				"상투끝맺음", "맞춤법", "분불일치", "당신·이기록", "행동낱말없음", "nextAction없음", "change근거없음", "지시어시작", "nextAction조사·단위", "이전낱말", "기록·과정낱말", "nextAction깨짐", "적어주계열", "해줘서계열", "숫자포함", "함께기뻐", "진전표현", "높임없는서술", "말건넴없음(표시)")) {
 			out.println("  " + flag + ": " + flagCounts.getOrDefault(flag, 0) + "회");
 		}
 		phraseCounts.forEach((phrase, count) -> {
@@ -199,6 +207,8 @@ public final class AnalysisEvalMain {
 		if (scenarioOneSecondNull >= RUNS_PER_SCENARIO) {
 			out.println("  FAIL: 시나리오 1 두 번째 기록에서 change가 " + scenarioOneSecondNull + "회 모두 null이에요(달라진 점 회귀 의심)");
 		}
+		out.println("  빈 코멘트: " + emptySupport + "회 (" + (total == 0 ? 0 : Math.round(emptySupport * 100.0 / total)) + "%)");
+		out.println("  SUPPORT_RETRY: " + retryCount + "회");
 		out.println("  카드 없음: " + noCard + "회 (" + (total == 0 ? 0 : Math.round(noCard * 100.0 / total)) + "%)");
 		return true;
 	}
@@ -344,6 +354,20 @@ public final class AnalysisEvalMain {
 		if (java.util.regex.Pattern.compile("[어아해여]\s?(?:줘서|주셔서|주니|주시니|주신)").matcher(support).find()) {
 			flags.add("해줘서계열");
 		}
+		if (support.chars().anyMatch(c -> c >= '0' && c <= '9')) {
+			flags.add("숫자포함");
+		}
+		if (support.matches("(?s).*(함께|같이) ?기(뻐|쁘|쁜).*")) {
+			flags.add("함께기뻐");
+		}
+		if (java.util.regex.Pattern.compile("(조금씩|점점|차츰|갈수록)").matcher(support).find()
+				&& java.util.regex.Pattern.compile("(고 있|가고 있|아가고|어가고|나아지|늘고|늘어)").matcher(support).find()) {
+			flags.add("진전표현");
+		}
+		if (RecordAnalysisService.splitSentences(support).stream()
+				.anyMatch(sentence -> sentence.matches("(?s).*[했쳤었았]네요[.!]?\s*$") && !sentence.contains("셨"))) {
+			flags.add("높임없는서술");
+		}
 		if (!support.isEmpty() && !ADDRESSING.matcher(support).find()) {
 			flags.add("말건넴없음(표시)");
 		}
@@ -411,6 +435,13 @@ public final class AnalysisEvalMain {
 				+ "마지막 오 분은 좋아하는 노래의 후렴을 코드 네 개로 쳐 봤다. 중간에 손가락 끝이 아파서 두 번 쉬었다. 전체적으로 한 시간 정도 걸렸다.";
 		list.add(new Scenario(10, "내용이 긴 기록", List.of(new Step("기타 긴 기록", "기타", "코드 전환 매끄럽게", List.of(guitar1, guitar2),
 				new Rec("2026-10-12", longContent, "F 코드에서 소리가 뭉개진다", null, Feeling.NEUTRAL, 60), 2))));
+		Rec s11 = new Rec("2026-10-13", "C 코드에서 Am 코드로 바꾸는 연습을 20번 했다. 20번 중 박자가 밀리지 않고 바꾼 건 8번뿐이었다.", "박자 맞추기", null, Feeling.STUCK, 20);
+		list.add(new Scenario(11, "기타 첫 기록·박자·답답함", List.of(new Step("기타 첫 기록", "기타", "코드 전환 매끄럽게", List.of(), s11, null))));
+		list.add(new Scenario(12, "이어지는 기타 기록·나아진 점", List.of(new Step("기타 이어지는 기록", "기타", "코드 전환 매끄럽게", List.of(s11),
+				new Rec("2026-10-15", "C 코드에서 Am 코드로 바꾸는 연습을 20번 했다. 이번에는 박자가 밀리지 않고 바꾼 게 13번이었다.", null, "손가락 미리 움직이기",
+						Feeling.PROUD, 20), 2))));
+		list.add(new Scenario(13, "지친 날", List.of(new Step("기타 지친 날", "기타", "코드 전환 매끄럽게", List.of(),
+				new Rec("2026-10-16", "퇴근하고 지친 몸으로 기타를 10분만 쳤다.", "피곤함", null, Feeling.NEUTRAL, 10), null))));
 		return list;
 	}
 

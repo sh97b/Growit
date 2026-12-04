@@ -152,7 +152,7 @@ public class RecordAnalysisService {
 	private static final java.util.regex.Pattern DIGITS = java.util.regex.Pattern.compile("\\d+");
 	private static final String PROMPT_RESOURCE_NAME = "record-analysis-system.txt";
 	/** prompts/record-analysis-system.txt의 내용을 바꿀 때마다 올린다. 저장된 결과가 어떤 지시문으로 만들어졌는지 추적하기 위해서다. */
-	static final int PROMPT_VERSION = 29;
+	static final int PROMPT_VERSION = 30;
 
 	private final ActivityRecordRepository activityRecordRepository;
 	private final HobbyRepository hobbyRepository;
@@ -774,7 +774,7 @@ public class RecordAnalysisService {
 	}
 
 	private static boolean isHardCode(String code) {
-		return STYLE_RECORDING_ACT.equals(code) || STYLE_UNGROUNDED_STATE.equals(code) || STYLE_INPUT_ECHO.equals(code) || STYLE_DEMONSTRATIVE.equals(code) || STYLE_PREV_ONLY.equals(code) || STYLE_META_PHRASE.equals(code) || STYLE_FEELING_NAME.equals(code) || STYLE_REPEAT_PHRASE.equals(code) || "FORBIDDEN".equals(code) || "LENGTH".equals(code) || "NUMBER".equals(code) || "TARGET_SWITCH".equals(code);
+		return STYLE_RECORDING_ACT.equals(code) || STYLE_UNGROUNDED_STATE.equals(code) || STYLE_INPUT_ECHO.equals(code) || STYLE_DEMONSTRATIVE.equals(code) || STYLE_PREV_ONLY.equals(code) || SUPPORT_NUMBER.equals(code) || JOINT_JOY.equals(code) || PROGRESS_CLAIM.equals(code) || STYLE_META_PHRASE.equals(code) || STYLE_FEELING_NAME.equals(code) || STYLE_REPEAT_PHRASE.equals(code) || "FORBIDDEN".equals(code) || "LENGTH".equals(code) || "NUMBER".equals(code) || "TARGET_SWITCH".equals(code);
 	}
 
 	private ChangeOutcome sanitizeChange(JsonNode changeNode, Set<Long> allowedIds, Long recordId,
@@ -1077,6 +1077,13 @@ public class RecordAnalysisService {
 				lastDropReason.set(PREV_ONLY_CORRECTION);
 				ok = null;
 			}
+			String safety = ok == null || record == null ? null : supportSafetyViolation(ok, record, historyText);
+			if (safety != null) {
+				log.warn("SUPPORT_SENTENCE_DROPPED recordId={} reason={}", recordId, safety);
+				lastFieldCode.set(safety);
+				lastDropReason.set(safetyCorrection(safety));
+				ok = null;
+			}
 			if (ok != null) {
 				kept.add(ok);
 			} else if (firstCode == null) {
@@ -1103,6 +1110,42 @@ public class RecordAnalysisService {
 		lastFieldCode.remove();
 		lastDropReason.remove();
 		return String.join(" ", kept);
+	}
+
+	static final String SUPPORT_NUMBER = "SUPPORT_NUMBER";
+	static final String JOINT_JOY = "JOINT_JOY";
+	static final String PROGRESS_CLAIM = "PROGRESS_CLAIM";
+	private static final java.util.regex.Pattern JOINT_JOY_PATTERN = java.util.regex.Pattern.compile("(함께|같이) ?기(뻐|쁘|쁜)");
+	private static final java.util.regex.Pattern PROGRESS_ADVERB = java.util.regex.Pattern.compile("조금씩|점점|차츰|갈수록");
+	private static final java.util.regex.Pattern PROGRESS_FORM = java.util.regex.Pattern.compile("고 있|가고 있|아가고|어가고|나아지|늘고|늘어");
+
+	/**
+	 * 코멘트 문장이 틀린 말을 하는지 보는 안전장치. 내용 규칙이 아니라 숫자 되풀이, AI가 함께했다는 말, 근거 없는 진전 판정만
+	 * 막는다. 걸리면 그 문장만 버린다.
+	 */
+	static String supportSafetyViolation(String sentence, AnalysisRecordInput record, String historyText) {
+		if (sentence.chars().anyMatch(c -> c >= '0' && c <= '9')) {
+			return SUPPORT_NUMBER;
+		}
+		if (JOINT_JOY_PATTERN.matcher(sentence).find()) {
+			return JOINT_JOY;
+		}
+		boolean improvementBlank = record.improvement() == null || record.improvement().isBlank();
+		boolean numericComparison = historyText != null && !historyText.isBlank()
+				&& !numbersIn(orEmpty(record.content()) + " " + record.allNotesText()).isEmpty() && !numbersIn(historyText).isEmpty();
+		if (improvementBlank && !numericComparison && PROGRESS_ADVERB.matcher(sentence).find()
+				&& PROGRESS_FORM.matcher(sentence).find()) {
+			return PROGRESS_CLAIM;
+		}
+		return null;
+	}
+
+	static String safetyCorrection(String code) {
+		return switch (code) {
+			case SUPPORT_NUMBER -> "코멘트에 숫자를 쓰지 않아요. 숫자·횟수를 되풀이하지 말고 마음에 닿는 말만 건네요";
+			case JOINT_JOY -> "'함께 기뻐요' 같은 AI가 함께했다는 표현은 쓰지 않아요";
+			default -> "나아진 점이나 수치 비교가 기록에 없으면 '조금씩 ~고 있어요'처럼 나아지고 있다고 말하지 않아요";
+		};
 	}
 
 	static final String STYLE_PREV_ONLY = "PREV_ONLY";

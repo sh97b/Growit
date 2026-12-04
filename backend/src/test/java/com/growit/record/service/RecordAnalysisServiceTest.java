@@ -247,7 +247,7 @@ class RecordAnalysisServiceTest {
 		service(enabledProperties()).analyze(current.getId(), 1L);
 
 		ActivityRecord result = activityRecordRepository.findById(current.getId()).orElseThrow();
-		assertThat(result.getAiAnalysis()).contains("\"promptVersion\":29").contains("\"model\":\"model\"");
+		assertThat(result.getAiAnalysis()).contains("\"promptVersion\":30").contains("\"model\":\"model\"");
 	}
 
 	@Test
@@ -695,11 +695,11 @@ class RecordAnalysisServiceTest {
 
 	@Test
 	void change_nullTextWithWarmSupport_isStoredAsSupportOnly() {
-		ActivityRecord result = analyzeWithChange(null, "전환을 20번이나 이어 쳤다니 좋은 시작이에요.", false);
+		ActivityRecord result = analyzeWithChange(null, "전환을 꾸준히 이어 치셨다니 좋은 시작이에요.", false);
 
 		StoredChange change = storedChangeOf(result);
 		assertThat(change.text()).isNull();
-		assertThat(change.support()).isEqualTo("전환을 20번이나 이어 쳤다니 좋은 시작이에요.");
+		assertThat(change.support()).isEqualTo("전환을 꾸준히 이어 치셨다니 좋은 시작이에요.");
 	}
 
 	@Test
@@ -759,9 +759,9 @@ class RecordAnalysisServiceTest {
 	}
 
 	@Test
-	void change_promptVersionIsTwentyNineAndOldSingleSentenceResultsStillRead() {
+	void change_promptVersionIsThirtyAndOldSingleSentenceResultsStillRead() {
 		ActivityRecord result = analyzeWithChange("전환을 이어 쳤어요.", "이어 간 게 멋져요.", true);
-		assertThat(result.getAiAnalysis()).contains("\"promptVersion\":29");
+		assertThat(result.getAiAnalysis()).contains("\"promptVersion\":30");
 
 		StoredAnalysis old = service(enabledProperties()).readJson("{\"title\":\"예전\",\"tags\":[],"
 				+ "\"relatedRecordIds\":[],\"change\":{\"text\":\"지난번엔 끊겼는데 오늘은 이어 쳤어요\",\"evidenceRecordId\":1},"
@@ -1584,7 +1584,7 @@ org.mockito.Mockito.clearInvocations(aiChatClient);
 		assertThat(old.change().resolvedCardKind()).isEqualTo("COMFORT");
 		StoredAnalysis fresh = service(enabledProperties()).readJson("{\"title\":\"연습\",\"tags\":[],"
 				+ "\"relatedRecordIds\":[],\"change\":{\"text\":null,\"support\":\"단서가 돼요\",\"evidenceRecordId\":1,\"cardKind\":\"STRENGTH\"},"
-				+ "\"promptVersion\":29,\"model\":\"m\"}");
+				+ "\"promptVersion\":30,\"model\":\"m\"}");
 		assertThat(fresh.change().resolvedCardKind()).isEqualTo("STRENGTH");
 	}
 
@@ -1778,7 +1778,7 @@ org.mockito.Mockito.clearInvocations(aiChatClient);
 	@Test
 	void t15_supportOnlyCard_savesNextAction_andNoCardKeepsIt() {
 		ActivityRecord withCard = analyzeSequence("독서", "매일 읽기", "졸려서 4쪽 읽었다", "졸렸다", Feeling.STUCK,
-				metaBody(chg("졸린 날에 4쪽을 읽으셨군요. 이런 날은 그 정도면 충분해요."), metaAction("잠들기 전 5분만 책을 펼쳐 읽어 봐요", 5)));
+				metaBody(chg("졸린 날에도 책을 펼치셨군요. 이런 날은 그 정도면 충분해요."), metaAction("잠들기 전 5분만 책을 펼쳐 읽어 봐요", 5)));
 		assertThat(storedChangeOf(withCard).cardKind()).isEqualTo("COMFORT");
 		assertThat(withCard.getAiAnalysis()).contains("잠들기 전 5분만 책을 펼쳐 읽어 봐요");
 
@@ -1792,7 +1792,7 @@ org.mockito.Mockito.clearInvocations(aiChatClient);
 	@Test
 	void t15_readingCase_missingNextAction_isRetriedAndFilled() {
 		java.util.List<String> logs = captureLogs();
-		String comfort = chg("졸린 날에 4쪽을 읽으셨군요. 이런 날은 그 정도면 충분해요.");
+		String comfort = chg("졸린 날에도 책을 펼치셨군요. 이런 날은 그 정도면 충분해요.");
 
 		// 예전에는 첫 응답의 nextAction이 비어 있으면 META 위반이 아닌 한 재호출 없이 카드만 남았다.
 		ActivityRecord result = analyzeSequence("독서", "매일 읽기", "졸려서 4쪽 읽었다", "졸렸다", Feeling.STUCK,
@@ -2092,6 +2092,35 @@ org.mockito.Mockito.clearInvocations(aiChatClient);
 		assertThat(RecordAnalysisService.prevOnlyToken("새끼손가락 때문에 힘드셨겠어요.", record, history, "기타 코드")).isNotNull();
 		assertThat(RecordAnalysisService.prevOnlyToken("F 코드를 만나셨군요.", record, history, "기타 코드")).isNull();
 		assertThat(RecordAnalysisService.prevOnlyToken("새끼손가락 때문에 힘드셨겠어요.", record, "", "기타 코드")).isNull();
+	}
+
+	@Test
+	void fix6_supportSafetyRules_dropNumbersJointJoyAndUngroundedProgress() {
+		AnalysisRecordInput noImprovement = new AnalysisRecordInput("d", "코드 전환을 했다", "박자 맞추기", "답답함", 20, 1L, "HARD", false);
+		AnalysisRecordInput withImprovement = new AnalysisRecordInput("d", "코드 전환을 했다", null, "뿌듯함", 20, 1L, "GOOD", true, "손가락 미리 움직이기", null);
+		assertThat(RecordAnalysisService.supportSafetyViolation("8번이라도 이어 가셨네요.", noImprovement, "")).isEqualTo("SUPPORT_NUMBER");
+		assertThat(RecordAnalysisService.supportSafetyViolation("함께 기뻐요.", noImprovement, "")).isEqualTo("JOINT_JOY");
+		assertThat(RecordAnalysisService.supportSafetyViolation("같이 기쁘네요.", noImprovement, "")).isEqualTo("JOINT_JOY");
+		assertThat(RecordAnalysisService.supportSafetyViolation("조금씩 박자를 잡아가고 있네요.", noImprovement, "")).isEqualTo("PROGRESS_CLAIM");
+		assertThat(RecordAnalysisService.supportSafetyViolation("조금씩 박자를 잡아가고 있네요.", withImprovement, "")).isNull();
+		assertThat(RecordAnalysisService.supportSafetyViolation("꾸준히 하다 보면 박자가 잡힐 거예요.", noImprovement, "")).isNull();
+		assertThat(RecordAnalysisService.supportSafetyViolation("박자가 어려워 답답하셨겠어요.", noImprovement, "")).isNull();
+
+		java.util.List<String> logs = captureLogs();
+		ActivityRecord r = t14Analyze(Feeling.NEUTRAL, CASE1, "어디가 늦는지 모르겠다", null, null,
+				cj(null, "8번이나 이어 가셨네요. 함께 기뻐요. 천천히 가셔도 괜찮아요."));
+		assertThat(storedChangeOf(r).support()).isEqualTo("천천히 가셔도 괜찮아요.");
+		assertThat(logs).anyMatch(l -> l.contains("SUPPORT_SENTENCE_DROPPED") && l.contains("kept=1/3"));
+	}
+
+	@Test
+	void fix6_whenEverySupportSentenceIsDropped_supportIsRegeneratedOnce() {
+		java.util.List<String> logs = captureLogs();
+		ActivityRecord r = t14Analyze(Feeling.NEUTRAL, CASE1, "어디가 늦는지 모르겠다", null, null,
+				cj(null, "함께 기뻐요."), cj(null, "차분히 이어 가셨군요. 그 마음이 쌓일 거예요."));
+		assertThat(storedChangeOf(r).support()).isEqualTo("차분히 이어 가셨군요. 그 마음이 쌓일 거예요.");
+		assertThat(logs).anyMatch(l -> l.contains("SUPPORT_RETRY"));
+		org.mockito.Mockito.verify(aiChatClient, org.mockito.Mockito.times(2)).complete(anyString(), anyString());
 	}
 
 	@Test
