@@ -247,7 +247,7 @@ class RecordAnalysisServiceTest {
 		service(enabledProperties()).analyze(current.getId(), 1L);
 
 		ActivityRecord result = activityRecordRepository.findById(current.getId()).orElseThrow();
-		assertThat(result.getAiAnalysis()).contains("\"promptVersion\":31").contains("\"model\":\"model\"");
+		assertThat(result.getAiAnalysis()).contains("\"promptVersion\":33").contains("\"model\":\"model\"");
 	}
 
 	@Test
@@ -761,7 +761,7 @@ class RecordAnalysisServiceTest {
 	@Test
 	void change_promptVersionIsThirtyAndOldSingleSentenceResultsStillRead() {
 		ActivityRecord result = analyzeWithChange("전환을 이어 쳤어요.", "이어 간 게 멋져요.", true);
-		assertThat(result.getAiAnalysis()).contains("\"promptVersion\":31");
+		assertThat(result.getAiAnalysis()).contains("\"promptVersion\":33");
 
 		StoredAnalysis old = service(enabledProperties()).readJson("{\"title\":\"예전\",\"tags\":[],"
 				+ "\"relatedRecordIds\":[],\"change\":{\"text\":\"지난번엔 끊겼는데 오늘은 이어 쳤어요\",\"evidenceRecordId\":1},"
@@ -1584,7 +1584,7 @@ org.mockito.Mockito.clearInvocations(aiChatClient);
 		assertThat(old.change().resolvedCardKind()).isEqualTo("COMFORT");
 		StoredAnalysis fresh = service(enabledProperties()).readJson("{\"title\":\"연습\",\"tags\":[],"
 				+ "\"relatedRecordIds\":[],\"change\":{\"text\":null,\"support\":\"단서가 돼요\",\"evidenceRecordId\":1,\"cardKind\":\"STRENGTH\"},"
-				+ "\"promptVersion\":31,\"model\":\"m\"}");
+				+ "\"promptVersion\":33,\"model\":\"m\"}");
 		assertThat(fresh.change().resolvedCardKind()).isEqualTo("STRENGTH");
 	}
 

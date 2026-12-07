@@ -108,6 +108,9 @@ public final class AnalysisEvalMain {
 		int total = 0;
 		int noCard = 0;
 		int emptySupport = 0;
+		int s14Runs = 0;
+		int s14ChangeNull = 0;
+		int s14Support = 0;
 		int retryCount = 0;
 		int errors = 0;
 		java.util.Map<String, Integer> flagCounts = new java.util.TreeMap<>();
@@ -178,6 +181,15 @@ public final class AnalysisEvalMain {
 					for (String flag : flags) {
 						flagCounts.merge(flag, 1, Integer::sum);
 					}
+					if (scenario.number() == 14) {
+						s14Runs++;
+						if (change == null || change.text() == null) {
+							s14ChangeNull++;
+						}
+						if (support != null && !support.isBlank()) {
+							s14Support++;
+						}
+					}
 					if (scenario.number() == 1 && step.label().startsWith("두 번째") && (change == null || change.text() == null)) {
 						scenarioOneSecondNull++;
 					}
@@ -213,6 +225,7 @@ public final class AnalysisEvalMain {
 		if (scenarioOneSecondNull >= RUNS_PER_SCENARIO) {
 			out.println("  FAIL: 시나리오 1 두 번째 기록에서 change가 " + scenarioOneSecondNull + "회 모두 null이에요(달라진 점 회귀 의심)");
 		}
+		out.println("  S14(분야와 다른 활동): change null " + s14ChangeNull + "/" + s14Runs + "회, support 있음 " + s14Support + "/" + s14Runs + "회");
 		out.println("  빈 코멘트: " + emptySupport + "회 (" + (total == 0 ? 0 : Math.round(emptySupport * 100.0 / total)) + "%)");
 		out.println("  SUPPORT_RETRY: " + retryCount + "회");
 		out.println("  카드 없음: " + noCard + "회 (" + (total == 0 ? 0 : Math.round(noCard * 100.0 / total)) + "%)");
@@ -459,6 +472,8 @@ public final class AnalysisEvalMain {
 						Feeling.PROUD, 20), 2))));
 		list.add(new Scenario(13, "지친 날", List.of(new Step("기타 지친 날", "기타", "코드 전환 매끄럽게", List.of(),
 				new Rec("2026-10-16", "퇴근하고 지친 몸으로 기타를 10분만 쳤다.", "피곤함", null, Feeling.NEUTRAL, 10), null))));
+		list.add(new Scenario(14, "기타 분야에 수영 내용(분야와 다른 활동)", List.of(new Step("기타 분야·수영 기록", "기타", "코드 전환 매끄럽게", List.of(guitar1),
+				new Rec("2026-10-17", "수영장에서 자유형 25m를 네 번 갔다. 숨 쉬는 타이밍이 조금 어려웠다.", null, null, Feeling.NEUTRAL, 30), 4))));
 		return list;
 	}
 

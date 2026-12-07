@@ -37,7 +37,7 @@ class AnalysisEvalMainTest {
 	@Test
 	void tenScenarios_coverTheRequestedSituations() {
 		List<AnalysisEvalMain.Scenario> scenarios = AnalysisEvalMain.scenarios();
-		assertThat(scenarios).hasSize(13);
+		assertThat(scenarios).hasSize(14);
 		assertThat(scenarios.get(0).steps()).hasSize(2);
 		assertThat(scenarios.get(4).steps().get(0).current().content()).contains("지치고");
 		assertThat(scenarios.get(5).steps().get(0).current().content()).contains("졸려");
@@ -95,7 +95,7 @@ class AnalysisEvalMainTest {
 		AnalysisRecordInput record = new AnalysisRecordInput("d", "전환을 했다", "박자 맞추기", "답답함", 20, 1L, "HARD", false);
 		StoredAnalysis bad = analysis("퇴근 후 10분 동안 쳤네요. 조금씩 잡아가고 있어요. 함께 기뻐요.");
 		assertThat(AnalysisEvalMain.autoChecks(bad, record)).contains("숫자포함", "진전표현", "함께기뻐", "높임없는서술");
-		assertThat(AnalysisEvalMain.scenarios()).hasSize(13);
+		assertThat(AnalysisEvalMain.scenarios()).hasSize(14);
 		StoredAnalysis codes = new StoredAnalysis("t", List.of(), List.of(), new StoredChange(null, 1L, "답답하시군요.", "COMFORT"), null, null, 31, "m",
 				new StoredNextAction("Dm에서 G7로 5분 쳐 봐요", 5, null, null, 1L), null);
 		assertThat(AnalysisEvalMain.autoChecks(codes, record, "C Am 전환", null, "기타")).contains("공감문장", "입력없는코드명");
